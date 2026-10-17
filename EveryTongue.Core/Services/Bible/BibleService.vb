@@ -139,12 +139,16 @@ Namespace Services.Bible
                 StringComparer.Ordinal))
 
         ''' <summary>A resolved name that starts lowercase is trusted only when it is not
-        ''' an ordinary word AND it is a spoken book name from the locale files or the
-        ''' reference is explicit (<paramref name="explicitRef"/>: chapter:verse, verse
-        ''' word or chapter word).</summary>
+        ''' an ordinary word AND it is a spoken book name from the locale files, or it is a
+        ''' locale ordinal directly followed by a capitalized name ("first Corinthians": the
+        ''' lowercase word is the ordinal, not the book), or the reference is explicit
+        ''' (<paramref name="explicitRef"/>: chapter:verse, verse word or chapter word).
+        ''' Words between the ordinal and the name ("the first time we read John 3") are
+        ''' prose: not trusted without an explicit reference.</summary>
         Private Shared Function LowercaseNameRejected(resolved As ResolvedBook, explicitRef As Boolean) As Boolean
             If Not resolved.LowercaseStart Then Return False
             If resolved.Ambiguous Then Return True
+            If resolved.OrdinalBeforeCapitalName Then Return False
             If SpokenBookNameWords.Value.Contains(BookAliasIndex.Fold(resolved.ResolvedName)) Then Return False
             Return Not explicitRef
         End Function
@@ -845,6 +849,11 @@ Namespace Services.Bible
             ''' case-drop). Accepted only for names the frequency data proves
             ''' are rare as ordinary prose words ("salmo" yes, "mateu" no).</summary>
             Public Property LowercaseStart As Boolean
+            ''' <summary>Resolved through an ordinal that is DIRECTLY followed by a
+            ''' capitalized name ("first Corinthians"). The ordinal path pairs the ordinal
+            ''' with the span's LAST word, so "first time we read John" also resolves
+            ''' (to 1 John) - only the adjacent, capitalized form is trusted lowercase.</summary>
+            Public Property OrdinalBeforeCapitalName As Boolean
             ''' <summary>The candidate span that actually resolved (after leading
             ''' drops) — lets the caller anchor the underline at the book name
             ''' instead of the whole announcement prefix.</summary>
@@ -889,6 +898,8 @@ Namespace Services.Bible
                             Return New ResolvedBook With {.Code = code, .Ambiguous = info.Ambiguous, .HadOrdinal = hadOrdinal,
                                                           .BookNumber = info.BookNumber, .Abbreviation = info.Abbreviation,
                                                           .LowercaseStart = sub_(0).Length > 0 AndAlso Char.IsLower(sub_(0)(0)),
+                                                          .OrdinalBeforeCapitalName = hadOrdinal AndAlso sub_.Length = 2 AndAlso
+                                                                                      sub_(1).Length > 0 AndAlso Char.IsUpper(sub_(1)(0)),
                                                           .ResolvedName = candidate}
                         End If
                         ' Deuterocanonical numbers have no wire code yet — skip.
@@ -1099,7 +1110,7 @@ Namespace Services.Bible
                     ' Split reference: the previous caption ended with a book name and this
                     ' one starts with its chapter ("Joan." + "1 39 ."). Consumed here, then
                     ' replaced from THIS caption's ending below.
-                    Dim split = DetectSplitReference(ctx, text, scanText, detectedRefs)
+                    Dim split = DetectSplitReference(ctx, text, scanText, detectedRefs, subRanges)
                     If split IsNot Nothing Then detectedRefs.Insert(0, split)
                     ctx.PendingBookNumber = 0
                     ctx.PendingBookAmbiguous = False
@@ -1287,6 +1298,7 @@ Namespace Services.Bible
             If Not BookAliasIndex.NormName(m.Groups("name").Value).EndsWith(resolved.ResolvedName, StringComparison.OrdinalIgnoreCase) Then Return
             ctx.PendingBookNumber = resolved.BookNumber
             ctx.PendingBookAmbiguous = resolved.Ambiguous
+            ctx.PendingBookAtUtc = DateTime.UtcNow
         End Sub
 
         ''' <summary>
@@ -1297,9 +1309,11 @@ Namespace Services.Bible
         ''' The second number is read as the verse (ReadImplicitVerses).
         ''' </summary>
         Private Shared Function DetectSplitReference(ctx As RefContext, text As String, scanText As String,
-                                                     detectedRefs As List(Of DetectedReference)) As DetectedReference
+                                                     detectedRefs As List(Of DetectedReference),
+                                                     subRanges As List(Of SubRange)) As DetectedReference
             Dim bookNum = ctx.PendingBookNumber
             If bookNum = 0 Then Return Nothing
+            If (DateTime.UtcNow - ctx.PendingBookAtUtc).TotalSeconds > SplitReferenceMaxSeconds Then Return Nothing
             Dim code As String = Nothing
             If Not CodeForNumber.TryGetValue(bookNum, code) Then Return Nothing
             Dim m = LeadingChapterPattern.Match(scanText)
@@ -1326,6 +1340,14 @@ Namespace Services.Bible
             If ReadImplicitVerses(scanText, chapGroup.Index + chapGroup.Length, bookNum, chap, vStart, vEnd, verseEnd) Then
                 length = verseEnd - start
             End If
+            ' Same rule as the main pass: an end inside a substituted spoken number
+            ' underlines the whole word ("capítol tres", not "capítol t").
+            For Each r In subRanges
+                If start + length > r.Start AndAlso start + length <= r.EndEx Then
+                    length = r.EndEx - start
+                    Exit For
+                End If
+            Next
             If detectedRefs.Any(Function(d) start < d.StartIndex + d.Length AndAlso start + length > d.StartIndex) Then Return Nothing
             Return New DetectedReference With {
                 .Reference = New BibleReference With {
@@ -1356,6 +1378,9 @@ Namespace Services.Bible
         ''' can't resolve bare verses (no stale carry-over into a next service).
         ''' Public: the /api/rooms/{id}/reading endpoint applies the same window.</summary>
         Public Const ContextExpiryMinutes As Integer = 30
+        ''' <summary>Longest gap between a caption ending with a book name and the next
+        ''' caption that may complete it as a split reference.</summary>
+        Public Const SplitReferenceMaxSeconds As Integer = 60
 
         ''' <summary>Bare "versword N" ("Versículo 18", "versículo 7-9") — versword
         ''' validated against the locale set by the caller; capital allowed (STT

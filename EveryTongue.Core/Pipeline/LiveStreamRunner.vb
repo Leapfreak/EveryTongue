@@ -41,6 +41,8 @@ Namespace Pipeline
         ' background while room readiness is polled, so the probe must be told -
         ' otherwise a refused start would read as "still starting" for ever.
         Private _startFailure As String = ""
+        ''' <summary>True once the current Start's POST /start succeeded (reset by Start).</summary>
+        Private _startAcknowledged As Boolean = False
         Private _transcript As New StringBuilder()
         Private _cts As CancellationTokenSource
 
@@ -136,10 +138,11 @@ Namespace Pipeline
                 End Try
             End If
 
-            If devices.Count = 0 Then
-                devices.Add("0: Default Device")
-            End If
-
+            ' Empty = "could not enumerate". (A "0: Default Device" placeholder used to be
+            ' returned here: every caller then took it for a real device - a false
+            ' "saved input not found" banner, the room-start resolver never used the
+            ' stored index, and picking the placeholder on the host panel saved its name
+            ' over the template's real device. The host panel now shows an empty list.)
             Return devices
         End Function
 
@@ -191,6 +194,7 @@ Namespace Pipeline
             If _isCapturing Then Return
 
             Threading.Volatile.Write(_startFailure, "")
+            Threading.Volatile.Write(_startAcknowledged, False)
             _host.Port = config.LiveServerPort
             _transcript.Clear()
             _cts = New CancellationTokenSource()
@@ -458,6 +462,7 @@ Namespace Pipeline
 
                 If response.IsSuccessStatusCode Then
                     AppLogger.Log(LogEvents.STT_CAPTURE_LIFECYCLE, $"POST /start → HTTP {CInt(response.StatusCode)} (port {_host.Port})")
+                    Threading.Volatile.Write(_startAcknowledged, True)
                 Else
                     Dim body = response.Content.ReadAsStringAsync().Result
                     ' Direct Error log as well as the event: the ErrorReceived path is
@@ -583,6 +588,11 @@ Namespace Pipeline
             Dim failure = Threading.Volatile.Read(_startFailure)
             If Not String.IsNullOrEmpty(failure) Then Return EngineStateResult.Failed(failure)
             If Not _serverReady Then Return EngineStateResult.Starting()
+            ' Until THIS start's /start succeeded, /health may still describe the previous
+            ' room's pipeline (a claimed warm spare whose park /stop has not finished):
+            ' reading it reported "ready" early and sent the new room's vocab to the old
+            ' pipeline, which the 409-retried /start then replaced.
+            If Not Threading.Volatile.Read(_startAcknowledged) Then Return EngineStateResult.Starting()
             Try
                 Dim response = Await _httpClient.GetAsync($"http://127.0.0.1:{_host.Port}/health", ct)
                 If Not response.IsSuccessStatusCode Then Return EngineStateResult.Starting()

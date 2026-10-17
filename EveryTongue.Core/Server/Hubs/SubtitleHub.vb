@@ -70,27 +70,34 @@ Namespace Server.Hubs
                 .RoomId = roomId
             }
 
-            ' Join the room if specified
+            ' Join the room if specified. A connection that names a room it cannot join is
+            ' refused, never connected with no room: a room-less client receives the default
+            ' (no-room) stream, so a phone reconnecting after the host ended its room showed
+            ' captions from no room at all, as if it had entered a room nobody started (field
+            ' report 18 Oct 2026). Only a connection that names no room gets the default stream.
             If Not String.IsNullOrEmpty(roomId) Then
                 Dim room = _roomManager.GetRoom(roomId)
-                If room Is Nothing Then
-                    ' Room not found — still connect but with no room
-                    client.RoomId = ""
-                ElseIf room.IsLocked Then
-                    ' Room is locked — send error and close
-                    Try
-                        Dim errJson = Encoding.UTF8.GetBytes("{""type"":""error"",""message"":""Room is locked"",""errorCode"":""roomLocked""}")
-                        Await ws.SendAsync(New ArraySegment(Of Byte)(errJson),
-                            WebSocketMessageType.Text, True, context.RequestAborted).ConfigureAwait(False)
-                        Await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Room is locked", context.RequestAborted).ConfigureAwait(False)
-                    Catch
-                        ' Best-effort refusal notice — the client is being turned away regardless.
-                    End Try
+                If room IsNot Nothing AndAlso room.IsLocked Then
+                    AppLogger.Log(LogEvents.ROOM_JOIN_REFUSED, $"Client {clientId} refused: room '{room.Name}' is locked (id={roomId})")
+                    Await RefuseAsync(ws, "{""type"":""error"",""message"":""Room is locked"",""errorCode"":""roomLocked""}", "Room is locked", context.RequestAborted).ConfigureAwait(False)
                     Return
-                Else
-                    If Not _roomManager.JoinRoom(roomId, clientId) Then
-                        client.RoomId = ""
+                End If
+                If room Is Nothing OrElse Not _roomManager.JoinRoom(roomId, clientId) Then
+                    ' Closed rooms stay known for an hour (RoomManager purge), so a guest who
+                    ' reconnects to one is told it ended; an id never seen (or purged) is "not found".
+                    ' JoinRoom also refuses a room locked since GetRoom above: still live, so "locked".
+                    Dim known = _roomManager.GetRoomIncludingClosed(roomId)
+                    If known IsNot Nothing AndAlso known.IsActive Then
+                        AppLogger.Log(LogEvents.ROOM_JOIN_REFUSED, $"Client {clientId} refused: room '{known.Name}' is locked (id={roomId})")
+                        Await RefuseAsync(ws, "{""type"":""error"",""message"":""Room is locked"",""errorCode"":""roomLocked""}", "Room is locked", context.RequestAborted).ConfigureAwait(False)
+                        Return
                     End If
+                    Dim hasClosed = known IsNot Nothing
+                    AppLogger.Log(LogEvents.ROOM_JOIN_REFUSED, $"Client {clientId} refused: room {roomId} {If(hasClosed, "has closed", "does not exist")}")
+                    Await RefuseAsync(ws,
+                        If(hasClosed, "{""type"":""roomClosed""}", "{""type"":""error"",""message"":""Room not found"",""errorCode"":""roomNotFound""}"),
+                        If(hasClosed, "Room closed", "Room not found"), context.RequestAborted).ConfigureAwait(False)
+                    Return
                 End If
             End If
 
@@ -143,6 +150,19 @@ Namespace Server.Hubs
                 End If
                 _roomManager.RemoveClientFromAllRooms(clientId)
                 Try : ws.Dispose() : Catch : End Try
+            End Try
+        End Function
+
+        ''' <summary>
+        ''' Turn a connection away: one message the client acts on, then a normal close.
+        ''' </summary>
+        Private Shared Async Function RefuseAsync(ws As WebSocket, json As String, reason As String, ct As CancellationToken) As Task
+            Try
+                Await ws.SendAsync(New ArraySegment(Of Byte)(Encoding.UTF8.GetBytes(json)),
+                    WebSocketMessageType.Text, True, ct).ConfigureAwait(False)
+                Await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, reason, ct).ConfigureAwait(False)
+            Catch
+                ' Best-effort refusal notice — the client is being turned away regardless.
             End Try
         End Function
 

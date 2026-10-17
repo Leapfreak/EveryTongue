@@ -294,7 +294,7 @@ Namespace Controllers
                 Dim bookName = GetCurrentBookName()
                 If String.IsNullOrEmpty(bookName) Then Return
 
-                Dim chapter = Await bibleSvc.GetChapterAsync(trans.Id, GetCurrentBookShortName(),
+                Dim chapter = Await bibleSvc.GetChapterAsync(trans.Id, GetCurrentBookKey(),
                     _bibleViewChapter, CancellationToken.None)
                 If chapter Is Nothing OrElse chapter.Verses Is Nothing Then Return
 
@@ -328,7 +328,7 @@ Namespace Controllers
                 Dim bookName = GetCurrentBookName()
                 If String.IsNullOrEmpty(bookName) Then Return
 
-                Dim chapter = Await bibleSvc.GetChapterAsync(trans.Id, GetCurrentBookShortName(),
+                Dim chapter = Await bibleSvc.GetChapterAsync(trans.Id, GetCurrentBookKey(),
                     _bibleViewChapter, CancellationToken.None)
                 If chapter Is Nothing OrElse chapter.Verses Is Nothing Then Return
 
@@ -351,10 +351,11 @@ Namespace Controllers
             Return book?.LongName
         End Function
 
-        Private Function GetCurrentBookShortName() As String
-            If _bibleBooks Is Nothing Then Return Nothing
-            Dim book = _bibleBooks.FirstOrDefault(Function(b) b.Number = _bibleViewBookNumber)
-            Return book?.ShortName
+        ''' <summary>The open book as GetChapterAsync's key: its NUMBER, never a name (a name
+        ''' one Bible gives to two books is dropped from the name map).</summary>
+        Private Function GetCurrentBookKey() As String
+            If _bibleViewBookNumber <= 0 Then Return Nothing
+            Return _bibleViewBookNumber.ToString(Globalization.CultureInfo.InvariantCulture)
         End Function
 
         ''' <summary>
@@ -538,7 +539,7 @@ Namespace Controllers
             Dim bibleSvc = _getBibleService()
             If bibleSvc Is Nothing Then Return
 
-            Dim chapter = Await bibleSvc.GetChapterAsync(trans.Id, book.ShortName, chapterNum, CancellationToken.None)
+            Dim chapter = Await bibleSvc.GetChapterAsync(trans.Id, book.Number.ToString(Globalization.CultureInfo.InvariantCulture), chapterNum, CancellationToken.None)
             If chapter Is Nothing OrElse chapter.Verses Is Nothing Then Return
 
             _bibleViewBookNumber = book.Number

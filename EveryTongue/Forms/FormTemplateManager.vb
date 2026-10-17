@@ -155,9 +155,22 @@ Public Class FormTemplateManager
                                                             btnRefreshDevices.Enabled = True
                                                         End Sub)
                                      Catch ex As Exception
-                                         ' Enumeration failed — combo resets to default; the session-start resolver logs device problems.
+                                         ' Enumeration failed: the list holds only the web-mic entries.
+                                         ' Treated like an empty enumeration, so Save works (a web-mic pick
+                                         ' is saved; a local device that is not listed is kept as saved) -
+                                         ' before, Save silently kept the old audio fields. The
+                                         ' session-start resolver logs device problems.
                                          Me.BeginInvoke(Sub()
-                                                            cboAudioDevice.SelectedIndex = 0
+                                                            _devicesLoaded = True
+                                                            ' Same order as the success path: a Refresh keeps the
+                                                            ' user's unsaved pick (a web-mic entry is always listed).
+                                                            If hadSelection AndAlso Not _savedDeviceMissing AndAlso SelectDeviceItem(previous.Id, If(previous.Id >= 0, previous.Name, Nothing)) Then
+                                                                ' restored
+                                                            ElseIf _editingTemplate IsNot Nothing Then
+                                                                SelectTemplateDevice(_editingTemplate)
+                                                            Else
+                                                                cboAudioDevice.SelectedIndex = 0
+                                                            End If
                                                             cboAudioDevice.Enabled = True
                                                             btnRefreshDevices.Enabled = True
                                                         End Sub)
@@ -176,7 +189,10 @@ Public Class FormTemplateManager
         If Not String.IsNullOrWhiteSpace(t.AudioDeviceName) AndAlso SelectDeviceItem(Integer.MinValue, t.AudioDeviceName) Then Return
         If String.IsNullOrWhiteSpace(t.AudioDeviceName) AndAlso SelectDeviceItem(t.AudioDeviceId, Nothing) Then Return
         If cboAudioDevice.Items.Count > 0 Then cboAudioDevice.SelectedIndex = 0
-        _savedDeviceMissing = _devicesLoaded AndAlso Not String.IsNullOrWhiteSpace(t.AudioDeviceName)
+        ' Any LOCAL template whose device is not listed keeps its saved fields on Save -
+        ' also one saved before names existed (index only): the combo falls back to entry
+        ' 0 ("Default"), and a Save would have replaced the template's device with it.
+        _savedDeviceMissing = _devicesLoaded AndAlso Not String.Equals(t.AudioSource, "web", StringComparison.OrdinalIgnoreCase)
     End Sub
 
     ''' <summary>The user chose an entry (fires for user picks only, not for code

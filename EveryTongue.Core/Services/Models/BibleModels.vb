@@ -122,6 +122,10 @@ Namespace Services.Models
         Public Property PendingBookNumber As Integer
         ''' <summary>The pending name is also an ordinary word: completing it needs a chapter word.</summary>
         Public Property PendingBookAmbiguous As Boolean
+        ''' <summary>When the pending name was heard. The second half of a split reference
+        ''' follows within seconds; a "next caption" hours later (a microphone test "1, 2, 3"
+        ''' after the service) must not complete it.</summary>
+        Public Property PendingBookAtUtc As DateTime
     End Class
 
     ''' <summary>Options for reference detection over live caption text.</summary>

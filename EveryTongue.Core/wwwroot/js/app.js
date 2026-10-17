@@ -83,7 +83,7 @@ var T={connecting:'Connecting...',connected:'Connected',disconnected:'Disconnect
     bibleBadRef:'Could not parse reference',bibleRefError:'Error looking up reference',
     bibleSearching:'Searching...',bibleSearchFail:'Search failed',bibleResults:'{0} results',
     rsReady:'Ready',rsTransWarming:'Translation warming up...',resetFailed:'Reset failed',
-    roomEnded:'Room has ended',roomKicked:'You have been removed',
+    roomEnded:'Room has ended',roomEndedHint:'To join another service, scan its QR code.',roomKicked:'You have been removed',
     yourName:'Your Name',enterYourName:'Enter your name',guestLabel:'Guest',
     sending:'Sending...',cmdSent:' command sent',cmdFail:'Failed to send command',
     liveRun:'Live: RUNNING',stopped:'Status: STOPPED',
@@ -377,6 +377,29 @@ function afterRoomGone(){
   if(localStorage.getItem('creatorCode')){location.href='/lobby.html';return}
   showLangPicker();
 }
+/* Where to land when the room has CLOSED or is unknown. Same as afterRoomGone,
+   except that other guests get a final screen, not the language picker: the
+   picker led back into this page, whose reconnect then joined no room and
+   showed the default stream - "another room that no one started" (field report
+   18 Oct 2026). The page stays on the closed room's address, so a refresh is
+   refused by the server again and lands here, never on the default stream. */
+var roomGone=false;
+function roomEndedLanding(msgKey){
+  var tpl=sessionStorage.getItem('joinTpl');
+  if(tpl){location.replace('/index.html?join='+encodeURIComponent(tpl));return}
+  if(localStorage.getItem('creatorCode')){location.href='/lobby.html';return}
+  closeAllPanels();
+  hideLangPicker();
+  var dock=document.getElementById('roomControlsDock');
+  if(dock)dock.style.display='none';
+  showRoomError(t(typeof msgKey==='string'?msgKey:'roomEnded'));
+  var el=document.getElementById('roomNotification');
+  var hint=document.createElement('div');
+  hint.style.cssText='font-size:14px;color:#bbb;margin-top:10px';
+  hint.textContent=t('roomEndedHint');
+  el.appendChild(hint);
+}
+function currentRoomId(){var m=location.search.match(/[?&]room=([^&]+)/);return m?m[1]:''}
 
 /* ── Post-close feedback (conference rooms, guests only) ──
    Shown on roomClosed instead of the 3s redirect. Submissions POST to
@@ -395,12 +418,16 @@ var _hadWelcome=false;
 function onRoomClosed(){
   if(roomClosedHandled)return;
   roomClosedHandled=true;
+  /* No reconnect to a room that has ended (connect() checks roomGone). */
+  roomGone=true;
   /* Receipt into the SERVER log — pairs with the broadcast reach-count on
      the close, so field logs prove delivery end-to-end. */
   try{if(wsRef&&wsRef.readyState===1)wsRef.send(JSON.stringify({type:'clientLog',msg:'roomClosed handled: type='+pttRoomType+' isHost='+isHost}))}catch(e){}
   stopBroadcast(false);
-  if(pttRoomType==='conference'&&!isHost){showFeedback()}
-  else{showRoomError(t('roomEnded'));setTimeout(afterRoomGone,3000)}
+  /* A refresh after the feedback was sent or skipped goes straight to the end. */
+  var fbAnswered=sessionStorage.getItem('fbAnsweredRoom')===currentRoomId();
+  if(pttRoomType==='conference'&&!isHost&&!fbAnswered){showFeedback()}
+  else{showRoomError(t('roomEnded'));setTimeout(roomEndedLanding,3000)}
 }
 function checkRoomOpen(){
   var roomMatch=location.search.match(/[?&]room=([^&]+)/);
@@ -415,9 +442,10 @@ function finishFeedback(){
   if(fbDone)return;
   fbDone=true;
   if(fbTimer){clearTimeout(fbTimer);fbTimer=null}
+  try{sessionStorage.setItem('fbAnsweredRoom',currentRoomId())}catch(e){}
   var ov=document.getElementById('feedbackOverlay');
   if(ov)ov.classList.remove('open');
-  afterRoomGone();
+  roomEndedLanding();
 }
 function showFeedback(){
   /* The feedback page REPLACES the room-ended notice for conference guests.
@@ -440,7 +468,7 @@ function showFeedback(){
   }catch(e){
     try{if(wsRef)wsRef.send(JSON.stringify({type:'clientLog',msg:'feedback overlay unavailable: '+e}))}catch(e2){}
     showRoomError(t('roomEnded'));
-    setTimeout(afterRoomGone,3000);
+    setTimeout(roomEndedLanding,3000);
   }
 }
 function setFbRating(n){
@@ -1018,6 +1046,7 @@ function setTransLang(lang){
 /* transLangSelect populated dynamically from LANGS array above */
 function connect(){
   if(wsRef&&wsRef.readyState<2){return}
+  if(roomGone){return}
   var proto=location.protocol==='https:'?'wss:':'ws:';
   var wsUrl=proto+'//'+location.host+'/ws';
   var wsParams=[];
@@ -1083,6 +1112,11 @@ function connect(){
       else if(msg.type==='tts'){handleTtsMessage(msg)}
       else if(msg.type==='welcome'){myClientId=msg.clientId||'';LOG('My client ID: '+myClientId);if(_hadWelcome){checkRoomOpen()}_hadWelcome=true;initPushToTalk();tryClaimHost()}
       else if(msg.type==='pong'){}
+      else if(msg.type==='error'&&msg.errorCode==='roomNotFound'){
+        /* The server refuses a room it does not know (it used to connect us to no
+           room). A permanent-QR guest re-resolves the template; others get the end. */
+        LOG('room not found on connect');roomGone=true;
+        showRoomError(t('err_roomNotFound'));setTimeout(function(){roomEndedLanding('err_roomNotFound')},3000)}
       else if(msg.type==='error'){showRoomError(msg.errorCode&&T['err_'+msg.errorCode]?t('err_'+msg.errorCode):(msg.message||t('errorLabel')))}
       else if(msg.type==='broadcastState'){handleBroadcastState(msg)}
       else if(msg.type==='roomClosed'){onRoomClosed()}
@@ -2578,10 +2612,18 @@ function loseHost(){
   if(bcActive)stopBroadcast(false);
   if(pttRoomType==='conference'){var bs=document.getElementById('btnSave');if(bs)bs.style.display='none'}
 }
+/* Host-claim sequences still running (a claim and its retries, waits included).
+   After a reconnect the new client id exists before the claim lands, so a
+   host-only call in that gap gets 403 without the host having moved
+   (loadAudioInputs). A counter: two welcomes can start two sequences. */
+var hostClaimSeqs=0;
 function tryClaimHost(attempt){
   attempt=attempt||0;
+  var counted=attempt>0;   /* a retry continues a sequence already counted */
+  var ended=false;
+  var endSeq=function(){if(counted&&!ended){ended=true;hostClaimSeqs=Math.max(0,hostClaimSeqs-1)}};
   var roomMatch=location.search.match(/[?&]room=([^&]+)/);
-  if(!roomMatch||!myClientId)return;
+  if(!roomMatch||!myClientId){endSeq();return}
   var roomId=roomMatch[1];
   try{
     var myRooms=JSON.parse(localStorage.getItem('myRooms')||'[]');
@@ -2594,12 +2636,14 @@ function tryClaimHost(attempt){
        page). The lobby marks the tab when the creator enters the room as host. */
     var token=(mine&&mine.hostToken&&isHostTab(roomId))?mine.hostToken:'';
     var pin=sessionStorage.getItem('adminPin')||'';
-    if(!token&&!pin)return;
+    if(!token&&!pin){endSeq();return}
+    if(!counted){hostClaimSeqs++;counted=true}
     var retry=function(){
       if(attempt<4&&!isHost){
         LOG('Host claim not accepted yet, retrying ('+(attempt+1)+'/4)');
+        ended=true;   /* the next attempt carries the sequence on and ends it */
         setTimeout(function(){tryClaimHost(attempt+1)},2500);
-      }
+      }else{endSeq()}
     };
     var xhr=new XMLHttpRequest();
     xhr.open('POST','/api/rooms/'+encodeURIComponent(roomId)+'/claim-host',true);
@@ -2612,14 +2656,14 @@ function tryClaimHost(attempt){
           if(res.ok){claimed=true;LOG('Host reclaimed');becomeHost()}
         }catch(e){}
       }
-      if(!claimed)retry();
+      if(claimed)endSeq();else retry();
     };
     xhr.onerror=retry;
     var body={clientId:myClientId};
     if(token)body.hostToken=token;
     if(pin)body.pin=pin;
     xhr.send(JSON.stringify(body));
-  }catch(e){LOG('tryClaimHost error: '+e)}
+  }catch(e){LOG('tryClaimHost error: '+e);endSeq()}
 }
 
 /* Display name: reuse stored name, or generate "GuestNNNN" on first join */
@@ -2871,7 +2915,8 @@ function renderAudioInputs(res){
   else setAudioStatus('',false,false);
   setAudioMissingBanner(res.missing||'');
 }
-function loadAudioInputs(roomId){
+function loadAudioInputs(roomId,tries){
+  tries=(typeof tries==='number')?tries:0;
   var sel=document.getElementById('hcAudioSel');
   if(!sel)return;
   sel.disabled=true;
@@ -2881,7 +2926,12 @@ function loadAudioInputs(roomId){
   xhr.onload=function(){
     var res=null;
     try{res=JSON.parse(xhr.responseText)}catch(e){}
-    /* 403: host moved to another client and the hostLost message was missed. */
+    /* 403: host moved to another client and the hostLost message was missed -
+       unless our own host claim is still running after a reconnect: then ask
+       again (at most 8 times, 12 s - longer than a whole claim sequence) instead
+       of dropping host (loseHost also clears this tab's host mark, so the next
+       reconnect would join as a guest). */
+    if(xhr.status===403&&hostClaimSeqs>0&&tries<8){setTimeout(function(){loadAudioInputs(roomId,tries+1)},1500);return}
     if(xhr.status===403){loseHost();return}
     if(xhr.status!==200||!res||res.source!=='local'){setAudioStatus(t('failed'),true,false);return}
     renderAudioInputs(res);

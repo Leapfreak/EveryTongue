@@ -20,14 +20,22 @@ Namespace Services.Rooms
 
         Private Const TickMs As Integer = 5000
         Private Const EmptyGraceSeconds As Integer = 60
-        ''' <summary>Re-send an unchanged pause this often: a capture restart inside the
-        ''' same engine (e.g. an audio-input change) starts unpaused.</summary>
+        ''' <summary>Re-send an unchanged pause this often, so an engine that lost one
+        ''' still ends up paused.</summary>
         Private Const RefreshSeconds As Integer = 300
+        ''' <summary>A NEW engine (a restart: audio input, mode, speaker, Reset) is sent the
+        ''' pause on every tick for this long. Its first pushes are lost while it starts
+        ''' (UpdateConfigAsync skips a server that is not ready; the live-server drops a
+        ''' push before /start), and the first session always opens - with only the
+        ''' 300 s refresh a paused room's metered session stayed open for up to 5 min.
+        ''' The engine ignores a pause it already has, so the repeats cost nothing.</summary>
+        Private Const NewEngineRepeatSeconds As Integer = 120
 
         Private NotInheritable Class PushState
             Public Backend As ISttBackend
             Public Reasons As String
             Public SentAt As DateTime
+            Public EngineSince As DateTime
         End Class
 
         Private ReadOnly _getRoomManager As Func(Of RoomManager)
@@ -37,6 +45,10 @@ Namespace Services.Rooms
         Private ReadOnly _emptySince As New ConcurrentDictionary(Of String, DateTime)()
         Private ReadOnly _timer As Timer
         Private _busy As Integer
+        ''' <summary>Set when a tick was asked for while one ran (an EvaluateNow during a
+        ''' timer tick that had already read the old pause state); the running tick then
+        ''' runs once more, so a host pause or resume does not wait up to 5 s.</summary>
+        Private _again As Integer
 
         Public Sub New(getRoomManager As Func(Of RoomManager),
                        getSubtitleSvc As Func(Of ISubtitleService),
@@ -61,7 +73,10 @@ Namespace Services.Rooms
         End Sub
 
         Private Sub Tick()
-            If Interlocked.Exchange(_busy, 1) = 1 Then Return
+            If Interlocked.Exchange(_busy, 1) = 1 Then
+                Interlocked.Exchange(_again, 1)
+                Return
+            End If
             Try
                 Dim mgr = _getRoomManager?.Invoke()
                 If mgr Is Nothing Then Return
@@ -77,6 +92,7 @@ Namespace Services.Rooms
             Finally
                 Interlocked.Exchange(_busy, 0)
             End Try
+            If Interlocked.Exchange(_again, 0) = 1 Then Tick()
         End Sub
 
         Private Sub Evaluate(mgr As RoomManager, room As Room, backend As ISttBackend, svc As ISubtitleService)
@@ -102,10 +118,12 @@ Namespace Services.Rooms
             ' Nothing pushed to this engine yet = it is not suspended.
             Dim prevReasons = If(sameEngine, prev.Reasons, "")
             Dim changed = reasons <> prevReasons
-            Dim refresh = sameEngine AndAlso reasons <> "" AndAlso (now - prev.SentAt).TotalSeconds >= RefreshSeconds
+            Dim engineSince = If(sameEngine, prev.EngineSince, now)
+            Dim repeatAfter = If((now - engineSince).TotalSeconds < NewEngineRepeatSeconds, 0, RefreshSeconds)
+            Dim refresh = sameEngine AndAlso reasons <> "" AndAlso (now - prev.SentAt).TotalSeconds >= repeatAfter
             If Not changed AndAlso Not refresh Then Return
 
-            _pushed(room.Id) = New PushState With {.Backend = backend, .Reasons = reasons, .SentAt = now}
+            _pushed(room.Id) = New PushState With {.Backend = backend, .Reasons = reasons, .SentAt = now, .EngineSince = engineSince}
             If changed Then
                 AppLogger.Log(LogEvents.CONF_STT_SUSPEND,
                     $"room={room.Id} STT session {If(reasons = "", "reopened (room resumed)", "suspended (room paused)")}, connected={connected}")

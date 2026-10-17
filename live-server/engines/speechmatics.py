@@ -153,6 +153,8 @@ class SpeechmaticsStreamingPipeline:
     """Streams audio to Speechmatics real-time API via an AsyncClient on a
     background event loop."""
 
+    _SUSPENDED = "suspended"   # _pump_audio result: the app suspended the session
+
     def __init__(self, api_key, config, broadcast_fn, stats,
                  region=DEFAULT_REGION, operating_point=DEFAULT_OPERATING_POINT,
                  translation_targets=None, eou_silence_s=None, max_delay_s=None,
@@ -737,8 +739,11 @@ class SpeechmaticsStreamingPipeline:
             if self._stop_event.is_set():
                 break
             self._session_live = False
-            if self.suspend_reason():
-                continue   # loop top waits, then opens a fresh session
+            # The pump's own result, not a second look at the reason: a Resume that
+            # lands while stop_session() runs (about 1 s) used to read "not suspended"
+            # here, fall to "not retune" and end the thread for the rest of the service.
+            if retune == self._SUSPENDED or self.suspend_reason():
+                continue   # loop top waits if still suspended, then opens a fresh session
             if not retune:
                 break
             logger.info(f"[SPEECHMATICS] reconnecting session in-place "
@@ -752,11 +757,11 @@ class SpeechmaticsStreamingPipeline:
         """Drain captured PCM frames and forward them to Speechmatics. Returns True if
         a session reconnect was requested (EOU retune, pace reset, or a language/target
         config change — the caller rebuilds the session from current self._* values);
-        False on normal stop / send failure."""
+        _SUSPENDED when the app suspended the session; False on normal stop / send failure."""
         while not self._stop_event.is_set():
             if self.suspend_reason():
                 logger.info(f"[SPEECHMATICS] SUSPENDED ({self.suspend_reason()}) - session closed, capture continues")
-                return False
+                return self._SUSPENDED
             frame = await loop.run_in_executor(None, self._next_frame)
             if frame is not None and self.suspend_reason():
                 continue   # captured as the pause arrived - paused audio is never sent

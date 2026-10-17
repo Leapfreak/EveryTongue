@@ -335,6 +335,12 @@ Namespace Services.Rooms
                 End If
 
                 If room.ClientCount > 0 Then Continue For
+                ' A conference room is never closed for being empty: it stays open until the
+                ' host ends it or its template's AutoCloseHours (Jeremy, 6 and 18 Oct 2026).
+                ' The 15-minute empty close ended a room created in the lobby with its QR on
+                ' screen before anyone scanned it. An empty room is paused after 60 s
+                ' (SttSuspendMonitor), so it uses no metered minutes.
+                If room.Type = RoomType.Conference Then Continue For
                 Dim idleMinutes = (now - room.LastActivityAt).TotalMinutes
                 If idleMinutes >= room.Config.IdleTimeoutMinutes Then
                     room.IsActive = False

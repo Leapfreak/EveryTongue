@@ -1085,6 +1085,7 @@
   "web.resetFailed": "El reinicio falló",
   "web.restart": "Reiniciar",
   "web.roomEnded": "La sala ha finalizado",
+  "web.roomEndedHint": "Para unirte a otro servicio, escanea su código QR.",
   "web.roomKicked": "Ha sido expulsado",
   "web.feedbackTitle": "¿Los subtítulos te han dado algún problema hoy?",
   "web.feedbackCommentPh": "Describe cualquier problema que hayas notado: palabras erróneas, retrasos, cortes… (opcional)",

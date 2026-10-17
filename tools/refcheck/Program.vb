@@ -156,6 +156,34 @@ Module Program
               "", 0, 0, 0, "'nou' with no number after it -> no link")
         Check(svc, opts4, "Ho va dir Joan u. 38 persones hi eren.",
               "", 0, 0, 0, "the second number is in the next sentence -> no link")
+        ' A lowercase locale ordinal before a capitalized book name, chapter only: detected
+        ' in v2.16, lost in 2.17 by the lowercase-name rule (review 2026-10-18).
+        Check(svc, New RefDetectionOptions With {.LangHint = "en"}, "Turn to first Corinthians 13.",
+              "1Cor", 13, 0, 0, "English lowercase ordinal + book + chapter")
+        Check(svc, opts4, "Llegim primera Corintis 13.",
+              "1Cor", 13, 0, 0, "Catalan lowercase ordinal + book + chapter")
+        ' ... but words between the ordinal and the name are prose, not "1 John" (review 2026-10-18).
+        Check(svc, New RefDetectionOptions With {.LangHint = "en"}, "The first time we read John 3 it changed me.",
+              "", 0, 0, 0, "ordinal far from the name -> not 1 John (en)")
+        Check(svc, opts4, "La primera vegada que vaig llegir Joan 3, em va canviar.",
+              "", 0, 0, 0, "ordinal far from the name -> not 1 John (ca)")
+        Check(svc, New RefDetectionOptions With {.LangHint = "es"}, "Hoy es la segunda vez que leemos Pedro 2 este mes.",
+              "", 0, 0, 0, "ordinal far from the name -> not 2 Peter (es)")
+        Check(svc, New RefDetectionOptions With {.LangHint = "en"}, "Jesus asked first of all Peter 3 times.",
+              "", 0, 0, 0, "ordinal far from the name -> not 1 Peter (en)")
+        Check(svc, New RefDetectionOptions With {.LangHint = "en"}, "the second kings 2 of them",
+              "", 0, 0, 0, "lowercase ordinal + lowercase name -> no link")
+        ' Split reference whose chapter is a spoken number: the whole word is underlined.
+        Check(svc, opts4, "l'Evangeli de Joan.",
+              "", 0, 0, 0, "caption ends with a book name (underline case)")
+        Check(svc, opts4, "El capítol tres.",
+              "John", 3, 0, 0, "split reference with a spoken chapter number", wantText:="capítol tres")
+        ' Split reference after too long a gap: no link (a "1, 2, 3" mic test after the service).
+        Check(svc, opts4, "Veniu i ho veureu. Joan.",
+              "", 0, 0, 0, "caption ends with a book name (time-limit case)")
+        ctx4.PendingBookAtUtc = DateTime.UtcNow.AddMinutes(-5)
+        Check(svc, opts4, "1 39 .",
+              "", 0, 0, 0, "split reference 5 minutes later -> no link")
 
         ' A passing mention of another chapter of the same book must not erase
         ' the chapter being read (2026-09-13: "salm 1" inside a Psalm 119 sermon).
@@ -222,7 +250,7 @@ Module Program
 
     Private Sub Check(svc As BibleService, opts As RefDetectionOptions, text As String,
                       book As String, chapter As Integer, vStart As Integer, vEnd As Integer,
-                      label As String)
+                      label As String, Optional wantText As String = Nothing)
         Dim refs = svc.DetectReferencesInText(text, opts)
         Dim got = "none"
         Dim ok = (book = "" AndAlso refs.Count = 0)
@@ -231,6 +259,10 @@ Module Program
             got = $"{r.Book} {r.Chapter}:{r.VerseStart}-{r.VerseEnd}"
             ok = r.Book = book AndAlso r.Chapter = chapter AndAlso
                  r.VerseStart = vStart AndAlso r.VerseEnd = vEnd
+            If wantText IsNot Nothing Then
+                got &= $" text=""{refs(0).MatchedText}"""
+                ok = ok AndAlso refs(0).MatchedText = wantText
+            End If
         End If
         Dim tag = If(ok, "PASS", "FAIL")
         If Not ok Then _failures += 1

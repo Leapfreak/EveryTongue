@@ -116,6 +116,7 @@ Namespace Services.Infrastructure
         Public Const ROOM_FEEDBACK As Integer = 5109
         Public Const ROOM_READINESS_TIMEOUT As Integer = 5110
         Public Const ROOM_READINESS_FAILED As Integer = 5111
+        Public Const ROOM_JOIN_REFUSED As Integer = 5112
 
         ' ── Subtitle (5200–5299) ──
         Public Const SUB_CLIENT_CONNECTED As Integer = 5201
@@ -320,6 +321,7 @@ Namespace Services.Infrastructure
             R(ROOM_READINESS_TIMEOUT, LogCategory.Rooms, LogSeverity.Warning, "Room engine readiness poll timed out — 'ready' was broadcast fail-open but the engine never reported ready")
             R(ROOM_READINESS_FAILED, LogCategory.Rooms, LogSeverity.[Error], "Room speech engine reported failure at start — 'failed' (with the reason) sent to the room instead of 'ready'")
             R(ROOM_FEEDBACK, LogCategory.Rooms, LogSeverity.Info, "Audience feedback submitted after a conference room closed (rating, language, comment)")
+            R(ROOM_JOIN_REFUSED, LogCategory.Rooms, LogSeverity.Info, "WebSocket connection naming a locked, closed or unknown room was turned away (never connected with no room)")
 
             ' Subtitle
             R(SUB_CLIENT_CONNECTED, LogCategory.Subtitle, LogSeverity.Info, "WebSocket client connected")

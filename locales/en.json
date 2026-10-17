@@ -1085,6 +1085,7 @@
   "web.resetFailed": "Reset failed",
   "web.restart": "Restart",
   "web.roomEnded": "Room has ended",
+  "web.roomEndedHint": "To join another service, scan its QR code.",
   "web.roomKicked": "You have been removed",
   "web.feedbackTitle": "Did the subtitles give you any trouble today?",
   "web.feedbackCommentPh": "Describe any problem you noticed — wrong words, delays, freezes… (optional)",

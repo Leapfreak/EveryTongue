@@ -1085,6 +1085,7 @@
   "web.resetFailed": "El reinici ha fallat",
   "web.restart": "Reinicia",
   "web.roomEnded": "La sala ha finalitzat",
+  "web.roomEndedHint": "Per unir-te a un altre servei, escaneja'n el codi QR.",
   "web.roomKicked": "Us han expulsat",
   "web.feedbackTitle": "Els subtítols t'han donat cap problema avui?",
   "web.feedbackCommentPh": "Descriu qualsevol problema que hagis notat: paraules errònies, retards, talls… (opcional)",
