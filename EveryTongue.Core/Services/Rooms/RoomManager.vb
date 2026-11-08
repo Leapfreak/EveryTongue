@@ -216,6 +216,16 @@ Namespace Services.Rooms
             Return True
         End Function
 
+        Public Function SetScriptureVocab(roomId As String, enabled As Boolean, requestingClientId As String) As Boolean
+            Dim room = GetRoom(roomId)
+            If room Is Nothing Then Return False
+            If Not IsHost(room, requestingClientId) Then Return False
+            room.Config.ScriptureVocab = enabled
+            room.TouchActivity()
+            AppLogger.Log(LogEvents.ROOM_PAUSED, $"Room '{room.Name}' scripture vocab={enabled} by host {requestingClientId}")
+            Return True
+        End Function
+
         ''' <summary>
         ''' Pause or resume commit broadcasting for a room. Only the host can change.
         ''' </summary>

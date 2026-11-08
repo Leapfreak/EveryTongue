@@ -48,8 +48,11 @@ Namespace Controllers
         Private ReadOnly _sttBackends As New Concurrent.ConcurrentDictionary(Of String, ISttBackend)()
         ' Closes a metered STT session while the room is paused (by the host, or by the server when empty).
         Private ReadOnly _suspendMonitor As Services.Rooms.SttSuspendMonitor
-        ' Book currently scoping the STT biblical vocab (0 = none detected yet).
+        ' Last scripture book detected (0 = none yet); only for the log line on a book change.
         Private _currentVocabBook As Integer = 0
+        ' Per room: the book last sent to WHICH engine instance. A replaced engine (restart,
+        ' speaker change) starts with no book, so a different instance means "send again".
+        Private ReadOnly _roomVocabBook As New Concurrent.ConcurrentDictionary(Of String, Tuple(Of ISttBackend, Integer))()
         Private ReadOnly _roomTemplateIds As New Concurrent.ConcurrentDictionary(Of String, String)()
         Private ReadOnly _sentenceBuffers As New Concurrent.ConcurrentDictionary(Of String, SentenceBuffer)()
         ' Speechmatics-only clause hold-and-lock decision state machine (engine-owned).
@@ -326,22 +329,51 @@ Namespace Controllers
             ' logs, usually followed ~1 min later by an EOU auto-tune reconnect (the
             ' reconnect resets the pace). Details in live-server engines/speechmatics.py
             ' (update_config, "vocab_book").
-            ' NOTE: the book is global (_currentVocabBook) and goes to EVERY room's
-            ' engine, so a reference in one room also pauses the other rooms' captions.
+            ' HOST SWITCH (2026-11-08): only rooms whose host turned on "Scripture names"
+            ' (RoomConfig.ScriptureVocab, off by default) get the book; the others keep the
+            ' whole-Bible list from session start and never pause for a book change.
+            ' NOTE: detection is global, so a reference in one room reaches every room
+            ' that has the switch on.
             Services.Subtitle.SubtitleService.BookDetectedHandler =
                 Sub(bookCode As String)
                     Try
                         Dim num = Services.Bible.BibleService.StandardNumberForCode(bookCode)
-                        If num <= 0 OrElse num = _currentVocabBook Then Return
-                        _currentVocabBook = num
-                        _log($"[Conference] scripture book detected ({bookCode}/{num}) — scoping STT vocab")
+                        If num <= 0 Then Return
+                        If num <> _currentVocabBook Then
+                            _currentVocabBook = num
+                            _log($"[Conference] scripture book detected ({bookCode}/{num})")
+                        End If
+                        Dim mgr = _getRoomManager()
                         For Each kv In _sttBackends
-                            kv.Value?.UpdateConfigAsync(New Dictionary(Of String, Object) From {{"vocab_book", num}})
+                            If kv.Value Is Nothing Then Continue For
+                            Dim room = mgr?.GetRoom(kv.Key)
+                            If room Is Nothing OrElse Not room.Config.ScriptureVocab Then Continue For
+                            Dim sent As Tuple(Of ISttBackend, Integer) = Nothing
+                            If _roomVocabBook.TryGetValue(kv.Key, sent) AndAlso sent.Item1 Is kv.Value AndAlso sent.Item2 = num Then Continue For
+                            _roomVocabBook(kv.Key) = Tuple.Create(kv.Value, num)
+                            _log($"[Conference] room {kv.Key}: scoping STT vocab to book {num}")
+                            kv.Value.UpdateConfigAsync(New Dictionary(Of String, Object) From {{"vocab_book", num}})
                         Next
                     Catch ex As Exception
                         _log($"[Conference] vocab-book update failed: {ex.Message}")
                     End Try
                 End Sub
+
+            ' Host switch off → vocab_book 0: the engine drops the book layer back to the
+            ' whole-Bible list for its NEXT reconnect (no reconnect of its own, no pause).
+            ' Switch on sends nothing: the next scripture reference loads its book.
+            EndpointRegistration.ScriptureVocabHandler = Sub(roomId As String, enabled As Boolean)
+                                                             Try
+                                                                 DropKey(_roomVocabBook, roomId)
+                                                                 If enabled Then Return
+                                                                 Dim backend As ISttBackend = Nothing
+                                                                 If _sttBackends.TryGetValue(roomId, backend) AndAlso backend IsNot Nothing Then
+                                                                     backend.UpdateConfigAsync(New Dictionary(Of String, Object) From {{"vocab_book", 0}})
+                                                                 End If
+                                                             Catch ex As Exception
+                                                                 _log($"[Conference] scripture-vocab switch failed: {ex.Message}")
+                                                             End Try
+                                                         End Sub
 
             ' Host pause → reset the STT per-speaker pace auto-tune (context change).
             ' Speechmatics handles reset_pace; other engines' pipelines ignore it.
@@ -1005,6 +1037,7 @@ Namespace Controllers
             DropKey(_roomFilters, roomId)
             DropKey(_roomTranslationKey, roomId)
             DropKey(_roomContexts, roomId)
+            DropKey(_roomVocabBook, roomId)
             ' Release this room's offline translation sidecar (refcounted; frees VRAM when last room leaves).
             _releaseTranslationBackend?.Invoke(roomId)
             DropKey(_roomTranslationBackendName, roomId)

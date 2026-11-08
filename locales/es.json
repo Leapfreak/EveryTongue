@@ -1166,6 +1166,8 @@
   "web.hostAudioBanner": "No se encuentra la entrada de audio «{0}»; toca para elegir",
   "web.pttToggleLbl": "PTT: toca para alternar",
   "web.pipelineLbl": "Pipeline",
+  "web.hostScriptureVocab": "Nombres de libros bíblicos",
+  "web.hostScriptureVocabHint": "Añade los nombres de cada libro de la Biblia mencionado. Los subtítulos se pausan unos segundos en cada libro nuevo.",
   "web.lbServerReturned": "El servidor devolvió {0}",
   "web.lbRoomQrAlt": "Código QR de la sala",
   "web.admNt": "NT",

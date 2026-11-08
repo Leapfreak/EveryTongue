@@ -202,6 +202,7 @@ Namespace Server
                                                    .isHost = isHost,
                                                    .isLocked = room.IsLocked,
                                                    .pttMode = room.Config.PttMode,
+                                                   .scriptureVocab = room.Config.ScriptureVocab,
                                                    .sourceLang = room.SourceLang,
                                                    .audioSource = room.AudioSource,
                                                    .webMicRaw = room.WebMicRaw,
@@ -552,6 +553,37 @@ Namespace Server
                                                           If failed Then context.Response.StatusCode = 400
                                                           Await context.Response.WriteAsJsonAsync(New With {.ok = ok})
                                                       End Function)
+
+            ' Scope the STT biblical vocab to the detected scripture book (host only, conference rooms)
+            app.MapPost("/api/rooms/{id}/scripture-vocab", Async Function(id As String, context As HttpContext) As Task
+                                                               Dim mgr = context.RequestServices.GetRequiredService(Of RoomManager)()
+                                                               Dim hub = context.RequestServices.GetRequiredService(Of SubtitleHub)()
+                                                               Dim doc As JsonDocument = Nothing
+                                                               Dim ok = False
+                                                               Dim failed = False
+                                                               Try
+                                                                   doc = Await JsonDocument.ParseAsync(context.Request.Body)
+                                                                   Dim root = doc.RootElement
+                                                                   Dim enabledProp As JsonElement = Nothing
+                                                                   Dim reqProp As JsonElement = Nothing
+                                                                   Dim enabled = False
+                                                                   Dim requestingClientId = ""
+                                                                   If root.TryGetProperty("enabled", enabledProp) Then enabled = (enabledProp.ValueKind = JsonValueKind.True)
+                                                                   If root.TryGetProperty("requestingClientId", reqProp) Then requestingClientId = If(reqProp.GetString(), "")
+                                                                   ok = mgr.SetScriptureVocab(id, enabled, requestingClientId)
+                                                                   If ok Then
+                                                                       hub.BroadcastToRoom(id, "{""type"":""scriptureVocabChanged"",""enabled"":" & If(enabled, "true", "false") & "}", "")
+                                                                       ScriptureVocabHandler?.Invoke(id, enabled)
+                                                                   End If
+                                                               Catch ex As Exception
+                                                                   AppLogger.Log(LogEvents.SERVER_ERROR, $"/rooms/{id}/scripture-vocab error: {ex.Message}")
+                                                                   failed = True
+                                                               Finally
+                                                                   doc?.Dispose()
+                                                               End Try
+                                                               If failed Then context.Response.StatusCode = 400
+                                                               Await context.Response.WriteAsJsonAsync(New With {.ok = ok})
+                                                           End Function)
 
             ' Clear every client's captions in the room back to empty (host only)
             app.MapPost("/api/rooms/{id}/clear", Async Function(id As String, context As HttpContext) As Task

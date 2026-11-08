@@ -1166,6 +1166,8 @@
   "web.hostAudioBanner": "No es troba l'entrada d'àudio «{0}»; toca per triar",
   "web.pttToggleLbl": "PTT: toca per commutar",
   "web.pipelineLbl": "Pipeline",
+  "web.hostScriptureVocab": "Noms dels llibres bíblics",
+  "web.hostScriptureVocabHint": "Afegeix els noms de cada llibre de la Bíblia esmentat. Els subtítols es pausen uns segons a cada llibre nou.",
   "web.lbServerReturned": "El servidor ha retornat {0}",
   "web.lbRoomQrAlt": "Codi QR de la sala",
   "web.admNt": "NT",

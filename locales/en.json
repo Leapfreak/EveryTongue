@@ -1166,6 +1166,8 @@
   "web.hostAudioBanner": "Audio input \"{0}\" not found — tap to choose",
   "web.pttToggleLbl": "PTT: Tap to toggle",
   "web.pipelineLbl": "Pipeline",
+  "web.hostScriptureVocab": "Scripture book names",
+  "web.hostScriptureVocabHint": "Adds the names from each Bible book mentioned. Captions pause for a few seconds at each new book.",
   "web.lbServerReturned": "Server returned {0}",
   "web.lbRoomQrAlt": "Room QR Code",
   "web.admNt": "NT",

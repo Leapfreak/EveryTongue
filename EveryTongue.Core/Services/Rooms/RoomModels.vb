@@ -25,6 +25,10 @@ Namespace Services.Rooms
         Public Property PttMode As String = "hold"
         ''' <summary>When True, commits are blocked from being broadcast to room clients.</summary>
         Public Property IsPaused As Boolean = False
+        ''' <summary>When True, a detected scripture book scopes the STT biblical vocab to that
+        ''' book's names. Off by default: on Speechmatics each book change reconnects the
+        ''' session and pauses the captions for several seconds.</summary>
+        Public Property ScriptureVocab As Boolean = False
     End Class
 
     ''' <summary>

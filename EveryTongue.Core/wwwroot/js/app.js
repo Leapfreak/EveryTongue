@@ -100,6 +100,7 @@ var T={connecting:'Connecting...',connected:'Connected',disconnected:'Disconnect
     paused:'Paused',playing:'Playing',loading:'Loading...',
     pttTap:'Tap to speak',pttHold:'Hold to speak',speakingBanner:'{0} speaking...',
     lockRoom:'Lock Room',pttToggleLbl:'PTT: Tap to toggle',pipelineLbl:'Pipeline',
+    hostScriptureVocab:'Scripture book names',hostScriptureVocabHint:'Adds the names from each Bible book mentioned. Captions pause for a few seconds at each new book.',
     rsFailedHost:'Speech engine did not start: {0} — tap Reset Pipeline in the host panel',rsFailed:'Captions are not available right now',
     hostAudioInput:'Audio input',hostAudioChange:'Use this input',hostAudioRefresh:'Refresh list',hostAudioLoading:'Loading inputs…',hostAudioSwitching:'Switching input…',hostAudioSwitched:'Input changed — saved for next time',hostAudioMissing:'Saved input "{0}" not found — choose an input',hostAudioNone:'No inputs found',hostAudioGone:'That input is no longer connected — refresh the list',hostAudioBanner:'Audio input "{0}" not found — tap to choose',
     err_metricsUnavailable:'Metrics not available',err_translationUnavailable:'Translation not available',err_adminNotConfigured:'Admin not configured',err_invalidPin:'Invalid PIN',err_noCertificate:'No certificate available',err_serviceUnavailable:'Service unavailable',err_missingParams:'Missing parameters',err_unknownAction:'Unknown action',err_creatorCodeRequired:'Host code required',err_roomNotFound:'Room not found',err_noOfflineSttModel:'This server has no offline speech model, so conversation rooms can\'t transcribe. Use a conference or dictation room instead.',err_invalidRequest:'Invalid request',err_notAuthorized:'Not authorized',err_badRequest:'Bad request',err_badRating:'Invalid rating',err_missingClientId:'Missing client id',err_alreadySubmitted:'Already submitted',err_invalidJson:'Invalid JSON',err_missingTranslateParams:'Missing text, source language, or target language',err_emptyTranslateParams:'Empty text, source language, or target language',err_translationFailed:'Translation failed',err_settingsUnavailable:'Settings not available',err_nameAndCodeRequired:'Name and hosting code are required',err_unknownSttBackend:'Unknown speech engine',err_unknownTranslationBackend:'Unknown translation engine',err_unknownTemplate:'Unknown template',err_emptyConfig:'Empty configuration',err_invalidConfigJson:'Invalid configuration JSON',err_bibleUnavailable:'Bible service not available',err_catalogFetchFailed:'Catalog fetch failed',err_translationIdRequired:'Translation id required',err_unknownTranslationId:'Unknown translation — fetch the catalog first',err_installError:'Install error',err_internalError:'Internal server error',err_qAndTranslationRequired:'Search text and translation required',err_refRequired:'Reference required',err_invalidHostingCode:'Invalid hosting code',err_pipelineUnavailable:'Pipeline not available',err_audioUnavailable:'Audio service not available',err_invalidFilename:'Invalid filename',err_notFound:'Not found',err_roomLocked:'Room is locked',
@@ -1146,6 +1147,7 @@ function connect(){
       else if(msg.type==='hostLost'){LOG('Host role taken by another client');loseHost()}
       else if(msg.type==='roomLocked'){LOG('Room locked: '+msg.locked)}
       else if(msg.type==='pttModeChanged'){pttMode=msg.mode||'hold';updatePttLabel()}
+      else if(msg.type==='scriptureVocabChanged'){roomScriptureVocab=!!msg.enabled;showScriptureVocabToggle()}
       else if(msg.type==='pauseStateChanged'){
         window._roomPaused=!!msg.paused;
         var pb=document.getElementById('hcPauseBtn');
@@ -1974,6 +1976,7 @@ var roomPrompt='';
 var roomSpeakers=[];
 var roomActiveSpeakerId='';
 var roomMode='online';
+var roomScriptureVocab=false; /* host switch: scope the STT biblical vocab to each detected book (off by default) */
 var roomAudioSource='local'; /* 'web' = the host broadcasts their browser mic into the room */
 var roomWebMicRaw=false;     /* true = disable browser echo-cancel/NS/AGC (PA/soundboard feed) */
 var roomDisplay=null; /* per-room display template: {bgColor,fgColor,fontFamily,fontBold,offeredLanguages,...} */
@@ -2191,6 +2194,7 @@ function initPushToTalk(){
         roomSpeakers=room.speakers||[];
         roomActiveSpeakerId=room.activeSpeakerId||'';
         roomMode=room.mode||'online';
+        roomScriptureVocab=!!room.scriptureVocab;
         roomAudioSource=room.audioSource||'local';
         roomWebMicRaw=!!room.webMicRaw;
         roomDisplay=room.display||null;
@@ -3031,6 +3035,13 @@ function showHostControls(){
   if(toolbar)toolbar.appendChild(btn);
 }
 
+function showScriptureVocabToggle(){
+  var sw=document.getElementById('hcScriptureVocab');
+  if(!sw)return;
+  sw.style.background=roomScriptureVocab?'#7c9cf7':'#444';
+  sw.children[0].style.transform=roomScriptureVocab?'translateX(18px)':'translateX(0)';
+}
+
 function toggleHostPanel(){
   var panel=document.getElementById('hostPanel');
   if(panel){panel.remove();return}
@@ -3102,6 +3113,8 @@ function toggleHostPanel(){
       '<option value="auto">'+t('autoDetect')+'</option>'+
       '</select>'+
       '<button id="hcPipeApply" style="width:100%;padding:8px;border:none;border-radius:8px;background:#7c9cf7;color:#1a1a2e;font-size:13px;font-weight:600;cursor:pointer">'+t('hostApply')+'</button>'+
+      '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:10px"><span style="color:#ccc;font-size:13px">'+t('hostScriptureVocab')+'</span><div id="hcScriptureVocab" class="hc-toggle" style="width:40px;height:22px;background:#444;border-radius:11px;position:relative;cursor:pointer;transition:background 0.2s;flex-shrink:0"><div style="width:18px;height:18px;background:#fff;border-radius:50%;position:absolute;top:2px;left:2px;transition:transform 0.2s"></div></div></div>'+
+      '<div style="color:#888;font-size:11px;margin:2px 0 8px">'+t('hostScriptureVocabHint')+'</div>'+
       '<button id="hcPipeReset" style="width:100%;padding:8px;border:none;border-radius:8px;background:#e67e22;color:#fff;font-size:13px;font-weight:600;cursor:pointer;margin-top:8px">\u21BB '+t('pipeReset')+'</button>'+
       '<div id="hcPipeStatus" style="color:#888;font-size:11px;margin-top:4px;text-align:center"></div>'+
       '<div id="hcPivotInfo" style="color:#888;font-size:11px;margin-top:4px;text-align:center"></div>'+
@@ -3219,6 +3232,19 @@ function toggleHostPanel(){
 
   /* Pipeline control events (conference only) */
   if(pttRoomType==='conference'){
+
+    var hcScriptureVocab=document.getElementById('hcScriptureVocab');
+    if(hcScriptureVocab){
+      showScriptureVocabToggle();
+      hcScriptureVocab.addEventListener('click',function(){
+        roomScriptureVocab=!roomScriptureVocab;
+        showScriptureVocabToggle();
+        var xhr=new XMLHttpRequest();
+        xhr.open('POST','/api/rooms/'+encodeURIComponent(roomId)+'/scripture-vocab',true);
+        xhr.setRequestHeader('Content-Type','application/json');
+        xhr.send(JSON.stringify({enabled:roomScriptureVocab,requestingClientId:myClientId}));
+      });
+    }
 
     var hcReset=document.getElementById('hcPipeReset');
     if(hcReset)hcReset.addEventListener('click',function(){

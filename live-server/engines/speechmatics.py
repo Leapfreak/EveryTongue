@@ -356,12 +356,23 @@ class SpeechmaticsStreamingPipeline:
         # 11:27: "Tres que van empresonar..." - likely "Després que"; not confirmed).
         # Rejected alternative: hold the book names until the next reconnect that
         # happens anyway (no extra pause; names arrive 1-6 min later in the logs).
+        # Since 2026-11-08 the app sends a book only when the room's host turned on
+        # "Scripture names" (off by default), so the pause happens only by choice.
+        # vocab_book 0 = the host turned it off: back to the whole-Bible list (or
+        # none) for the NEXT reconnect - no reconnect here, so no pause.
         if "vocab_book" in kwargs:
             try:
                 nb = int(kwargs["vocab_book"])
             except (TypeError, ValueError):
-                nb = 0
-            if nb > 0 and nb != self._vocab_book:
+                nb = -1
+            if nb == 0 and self._vocab_book:
+                self._vocab_book = None
+                self._vocab_book_names = (_load_biblical_vocab(self._language)
+                                          if self._biblical_vocab_requested else [])
+                self._additional_vocab = self._merge_vocab()
+                logger.info(f"[SPEECHMATICS] vocab book layer cleared: {len(self._vocab_book_names)} whole-Bible names "
+                            f"from the next reconnect ({len(self._additional_vocab)} total)")
+            elif nb > 0 and nb != self._vocab_book:
                 scoped = _load_biblical_vocab(self._language, nb)
                 if scoped:
                     self._vocab_book = nb

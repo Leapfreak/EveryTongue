@@ -500,6 +500,18 @@ Namespace Server
             End Set
         End Property
 
+        ''' <summary>(roomId, enabled) — fired when the host turns the book-scoped scripture
+        ''' vocab on/off, so the conference controller can update the room's STT engine.</summary>
+        Private _scriptureVocabHandler As Action(Of String, Boolean)
+        Public Property ScriptureVocabHandler As Action(Of String, Boolean)
+            Get
+                Return Threading.Volatile.Read(_scriptureVocabHandler)
+            End Get
+            Set(value As Action(Of String, Boolean))
+                Threading.Volatile.Write(_scriptureVocabHandler, value)
+            End Set
+        End Property
+
         ''' <summary>
         ''' Generates a QR code PNG for the given text.
         ''' </summary>
