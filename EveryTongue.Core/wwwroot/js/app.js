@@ -102,6 +102,7 @@ var T={connecting:'Connecting...',connected:'Connected',disconnected:'Disconnect
     lockRoom:'Lock Room',pttToggleLbl:'PTT: Tap to toggle',pipelineLbl:'Pipeline',
     hostScriptureVocab:'Scripture book names',hostScriptureVocabHint:'Adds the names from each Bible book mentioned. Captions pause for a few seconds at each new book.',
     rsFailedHost:'Speech engine did not start: {0} — tap Reset Pipeline in the host panel',rsFailed:'Captions are not available right now',
+    rsNoSignalHost:'No signal on the audio input - check the mixer output and the cable',
     hostAudioInput:'Audio input',hostAudioChange:'Use this input',hostAudioRefresh:'Refresh list',hostAudioLoading:'Loading inputs…',hostAudioSwitching:'Switching input…',hostAudioSwitched:'Input changed — saved for next time',hostAudioMissing:'Saved input "{0}" not found — choose an input',hostAudioNone:'No inputs found',hostAudioGone:'That input is no longer connected — refresh the list',hostAudioBanner:'Audio input "{0}" not found — tap to choose',
     err_metricsUnavailable:'Metrics not available',err_translationUnavailable:'Translation not available',err_adminNotConfigured:'Admin not configured',err_invalidPin:'Invalid PIN',err_noCertificate:'No certificate available',err_serviceUnavailable:'Service unavailable',err_missingParams:'Missing parameters',err_unknownAction:'Unknown action',err_creatorCodeRequired:'Host code required',err_roomNotFound:'Room not found',err_noOfflineSttModel:'This server has no offline speech model, so conversation rooms can\'t transcribe. Use a conference or dictation room instead.',err_invalidRequest:'Invalid request',err_notAuthorized:'Not authorized',err_badRequest:'Bad request',err_badRating:'Invalid rating',err_missingClientId:'Missing client id',err_alreadySubmitted:'Already submitted',err_invalidJson:'Invalid JSON',err_missingTranslateParams:'Missing text, source language, or target language',err_emptyTranslateParams:'Empty text, source language, or target language',err_translationFailed:'Translation failed',err_settingsUnavailable:'Settings not available',err_nameAndCodeRequired:'Name and hosting code are required',err_unknownSttBackend:'Unknown speech engine',err_unknownTranslationBackend:'Unknown translation engine',err_unknownTemplate:'Unknown template',err_emptyConfig:'Empty configuration',err_invalidConfigJson:'Invalid configuration JSON',err_bibleUnavailable:'Bible service not available',err_catalogFetchFailed:'Catalog fetch failed',err_translationIdRequired:'Translation id required',err_unknownTranslationId:'Unknown translation — fetch the catalog first',err_installError:'Install error',err_internalError:'Internal server error',err_qAndTranslationRequired:'Search text and translation required',err_refRequired:'Reference required',err_invalidHostingCode:'Invalid hosting code',err_pipelineUnavailable:'Pipeline not available',err_audioUnavailable:'Audio service not available',err_invalidFilename:'Invalid filename',err_notFound:'Not found',err_roomLocked:'Room is locked',
     feedbackTitle:'Did the subtitles give you any trouble today?',feedbackCommentPh:'Describe any problem you noticed — wrong words, delays, freezes… (optional)',feedbackSubmit:'Send',feedbackSkip:'No problems — skip',feedbackThanks:'Thank you — this helps us fix it!'};
@@ -2368,7 +2369,17 @@ function handleRoomStatus(msg){
   }else if(scope==='translation'){
     if(state==='preparing')rsSetLine('trans',t('rsTransWarming'));
     else if(state==='ready')rsRemoveLine('trans');
+  }else if(scope==='input'){
+    /* The room's capture input has no signal (about 10 s of silence at the input).
+       Only the host can fix it (mixer, cable); guests see nothing. Stays until 'ok'. */
+    _inputSilent=(state==='silent');
+    showInputSignal();
   }
+}
+var _inputSilent=false;
+function showInputSignal(){
+  if(_inputSilent&&isHost)rsSetLine('input',t('rsNoSignalHost'));
+  else rsRemoveLine('input');
 }
 
 function startRecording(btn,label){
@@ -2627,6 +2638,7 @@ function becomeHost(){
   /* Dictation: the editor IS the control surface, so no host panel. */
   if(pttRoomType!=='dictation')showHostControls();
   var bs=document.getElementById('btnSave');if(bs)bs.style.display='';
+  showInputSignal();
 }
 /* Another client claimed host (the creator's other tab, or a reconnect): this one
    becomes a guest - host panel gone, and it gets the guest end-of-room flow. */
@@ -2638,6 +2650,7 @@ function loseHost(){
   var g=document.getElementById('hostGearBtn');if(g)g.parentNode.removeChild(g);
   var p=document.getElementById('hostPanel');if(p)p.parentNode.removeChild(p);
   setAudioMissingBanner('');
+  showInputSignal();
   if(bcActive)stopBroadcast(false);
   if(pttRoomType==='conference'){var bs=document.getElementById('btnSave');if(bs)bs.style.display='none'}
 }

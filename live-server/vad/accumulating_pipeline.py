@@ -19,6 +19,7 @@ import numpy as np
 import sounddevice as sd
 
 from .merger import BoundaryMerger
+from engines.common import observe_input_float
 
 logger = logging.getLogger("live-server")
 
@@ -238,6 +239,7 @@ class AccumulatingPipeline:
             if status:
                 logger.warning(f"[ACCUM-AUDIO] callback status: {status}")
             samples = indata[:, 0].copy()
+            observe_input_float(samples)
             with self._buffer_lock:
                 self._audio_buffer.append(samples)
             self._audio_callback_count += 1

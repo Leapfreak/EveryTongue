@@ -1903,6 +1903,17 @@ Namespace Controllers
                     HandleTranslatedCommitAsync(roomId, e)
                 End Sub
 
+            ' No signal on the capture input (8 Nov 2026: 7 minutes of open sessions and no
+            ' words, two restarts) - tell the host instead of leaving them to guess.
+            AddHandler backend.InputSignalChanged,
+                Sub(s, hasSignal)
+                    Dim roomId = roomRef.RoomId
+                    If String.IsNullOrEmpty(roomId) Then Return   ' parked spare
+                    AppLogger.Log(LogEvents.CONF_INPUT_SIGNAL,
+                        $"room={roomId} engine={engineKey} input {If(hasSignal, "signal back", "NO SIGNAL - check the mixer output and the cable")}")
+                    _readiness?.SetInputSignal(roomId, hasSignal)
+                End Sub
+
             AddHandler backend.ErrorReceived,
                 Sub(s, line)
                     Dim roomId = If(String.IsNullOrEmpty(roomRef.RoomId), "spare", roomRef.RoomId)

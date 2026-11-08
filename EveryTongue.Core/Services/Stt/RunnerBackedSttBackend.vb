@@ -51,6 +51,9 @@ Namespace Services.Stt
             AddHandler Runner.ErrorReceived, Sub(s, line)
                                                  RaiseEvent ErrorReceived(Me, line)
                                              End Sub
+            AddHandler Runner.InputSignalChanged, Sub(s, hasSignal)
+                                                      RaiseEvent InputSignalChanged(Me, hasSignal)
+                                                  End Sub
         End Sub
 
         Public MustOverride ReadOnly Property Name As String Implements ISttBackend.Name
@@ -79,6 +82,7 @@ Namespace Services.Stt
         Public Event OutputCommitted As EventHandler(Of SttOutputEventArgs) Implements ISttBackend.OutputCommitted
         Public Event OutputCommittedTranslated As EventHandler(Of SttTranslatedCommitEventArgs) Implements ISttBackend.OutputCommittedTranslated
         Public Event ErrorReceived As EventHandler(Of String) Implements ISttBackend.ErrorReceived
+        Public Event InputSignalChanged As EventHandler(Of Boolean) Implements ISttBackend.InputSignalChanged
 
         Public Sub [Stop]() Implements ISttBackend.Stop
             Runner.Stop()

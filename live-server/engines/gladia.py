@@ -154,6 +154,7 @@ class GladiaStreamingPipeline:
         the exact hand-off the sounddevice callback does for the local mic,
         so everything downstream is untouched. (Ported from the speechmatics
         engine; not yet live-validated — no GLADIA API key on the dev box.)"""
+        common.observe_input_int16(frame_bytes)
         try:
             self._audio_queue.put_nowait(frame_bytes)
         except queue.Full:
@@ -209,6 +210,7 @@ class GladiaStreamingPipeline:
         try:
             if status:
                 logger.warning(f"[GLADIA] Audio status: {status}")
+            common.observe_input_int16(indata)
             try:
                 self._audio_queue.put_nowait(indata.tobytes())
             except queue.Full:

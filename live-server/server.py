@@ -643,6 +643,11 @@ def broadcast_event(event_type: str, text: str, lang: str = "", translations: di
                 pass
 
 
+# The input signal watch (engines.common) reports "silent" / "ok" on the same event
+# stream; the app shows the host "No signal on audio input".
+engines.common.input_signal.set_sink(lambda state, peak_dbfs: broadcast_event("input_level", state))
+
+
 # ---------------------------------------------------------------------------
 # Hallucination detection
 # ---------------------------------------------------------------------------
@@ -985,6 +990,7 @@ async def start_capture_endpoint(request: Request):
         options=body,
     )
     if streaming is not None:
+        engines.common.input_signal.reset()
         try:
             streaming.start()
         except Exception as e:
@@ -1037,6 +1043,7 @@ async def start_capture_endpoint(request: Request):
         hallucination_fn=_is_hallucination,
         stats=stats,
     )
+    engines.common.input_signal.reset()
     try:
         pipeline.start()
     except Exception as e:

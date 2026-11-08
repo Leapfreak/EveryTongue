@@ -23,6 +23,7 @@ from .buffers import PrerollBuffer, UtteranceBuffer
 from .frame_vad import FrameVAD
 from .state_machine import UtteranceStateMachine
 from .merger import BoundaryMerger, split_sentences
+from engines.common import observe_input_float
 
 logger = logging.getLogger("live-server")
 
@@ -305,6 +306,7 @@ class VadPipeline:
         caller: the /audio-in handler — no locking needed)."""
         try:
             samples = np.frombuffer(frame_bytes, dtype=np.int16).astype(np.float32) / 32768.0
+            observe_input_float(samples)
             if self._feed_remainder.size:
                 samples = np.concatenate((self._feed_remainder, samples))
             n = FrameVAD.SILERO_FRAME_SAMPLES
@@ -347,6 +349,7 @@ class VadPipeline:
             if status:
                 logger.warning(f"[AUDIO] callback status: {status}")
             samples = indata[:, 0].astype(np.float32)
+            observe_input_float(samples)
             self._preroll.write(samples)
             try:
                 self._vad_queue.put_nowait(samples)

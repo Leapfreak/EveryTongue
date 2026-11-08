@@ -276,6 +276,7 @@ class GoogleStreamingPipeline:
         the exact hand-off the sounddevice callback does for the local mic,
         so everything downstream is untouched. (Ported from the speechmatics
         engine; not yet live-validated — no GOOGLE-STREAM API key on the dev box.)"""
+        common.observe_input_int16(frame_bytes)
         try:
             self._audio_queue.put_nowait(frame_bytes)
         except queue.Full:
@@ -321,6 +322,7 @@ class GoogleStreamingPipeline:
             if status:
                 logger.warning(f"[GOOGLE-STREAM] Audio status: {status}")
             audio_bytes = indata.tobytes()
+            common.observe_input_int16(indata)
             try:
                 self._audio_queue.put_nowait(audio_bytes)
             except queue.Full:

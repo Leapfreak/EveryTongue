@@ -35,6 +35,8 @@ const PY_CAPS = [
   { name: 'lang-change reconnect', re: /update_config/ },
   // Metered engines: close the session while nobody needs captions (2026-10-06).
   { name: 'suspend', re: /def\s+suspend_reason/ },
+  // Input signal watch: every capture path reports its chunk peaks (2026-11-09).
+  { name: 'input signal', re: /observe_input_(int16|float)\(/ },
 ];
 
 // The whisper family's pipeline lives in vad/, not engines/ — include it as a

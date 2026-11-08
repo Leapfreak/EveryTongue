@@ -14,6 +14,9 @@ Namespace Pipeline
         ''' <summary>Final commit that carries inline engine translations (Speechmatics).</summary>
         Public Event OutputLineCommittedTranslated As EventHandler(Of TranslatedCommit)
         Public Event ErrorReceived As EventHandler(Of String)
+        ''' <summary>The capture input lost (False) or regained (True) its signal - the
+        ''' live-server's "input_level" event.</summary>
+        Public Event InputSignalChanged As EventHandler(Of Boolean)
 
         ''' <summary>A committed line plus inline translations keyed by engine target code.</summary>
         Public Structure TranslatedCommit
@@ -511,6 +514,8 @@ Namespace Pipeline
                                         End If
                                     ElseIf eventType = "error" Then
                                         RaiseEvent ErrorReceived(Me, parsed.Text)
+                                    ElseIf eventType = "input_level" Then
+                                        RaiseEvent InputSignalChanged(Me, String.Equals(parsed.Text, "ok", StringComparison.Ordinal))
                                     End If
                                 End If
                                 eventType = ""

@@ -35,12 +35,117 @@ import json
 import logging
 import os
 import threading
+import time
 import wave
 
 import numpy as np
 
 # Audio sample rate used throughout the live-server (mono 16-bit PCM).
 SAMPLE_RATE = 16000
+
+
+# ---------------------------------------------------------------------------
+# Input signal watch (2026-11-09)
+# ---------------------------------------------------------------------------
+# 8 Nov 2026: for 7 minutes every Speechmatics session opened normally and returned
+# no words - most likely no signal on the line input - and nothing said so; the host
+# restarted the program twice. Every capture path (each engine's sounddevice callback
+# and the web-mic feed()) reports its chunk peak here; one live-server process serves
+# one capture, so the watch is module-level. It sends "silent" after INPUT_SILENT_S of
+# chunks below INPUT_SILENT_DBFS and "ok" on the first chunk above it, and logs the
+# peak level once a minute so field logs show what the input really carried.
+INPUT_SILENT_DBFS = -60.0   # below this the input carries nothing usable (mixer noise floor)
+INPUT_SILENT_S = 10.0       # quiet this long -> "silent" (pauses in speech are shorter)
+INPUT_LEVEL_LOG_S = 60.0
+
+_input_logger = logging.getLogger("live-server")
+
+
+def _dbfs(peak):
+    """Peak (0..1 of full scale) -> dBFS; digital silence reports -120."""
+    return 20.0 * float(np.log10(peak)) if peak > 1e-6 else -120.0
+
+
+class _InputSignalWatch:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._sink = None
+        self.reset()
+
+    def set_sink(self, fn):
+        """fn(state, peak_dbfs) with state "silent" | "ok"; called outside the lock."""
+        self._sink = fn
+
+    def reset(self):
+        """A new capture starts: assume signal until the input proves otherwise."""
+        now = time.monotonic()
+        with self._lock:
+            self._state = "ok"
+            self._last_signal = now
+            self._window_start = now
+            self._window_peak = 0.0
+            self._quiet_peak = 0.0
+
+    def observe_peak(self, peak, now=None):
+        """One captured chunk's peak (0..1 of full scale)."""
+        now = time.monotonic() if now is None else now
+        emit = None
+        with self._lock:
+            loud = _dbfs(peak) >= INPUT_SILENT_DBFS
+            if loud:
+                self._last_signal = now
+                self._quiet_peak = 0.0
+                if self._state == "silent":
+                    self._state = "ok"
+                    emit = ("ok", _dbfs(peak))
+            else:
+                self._quiet_peak = max(self._quiet_peak, peak)
+                if self._state == "ok" and now - self._last_signal >= INPUT_SILENT_S:
+                    self._state = "silent"
+                    emit = ("silent", _dbfs(self._quiet_peak))
+            self._window_peak = max(self._window_peak, peak)
+            log_peak = None
+            if now - self._window_start >= INPUT_LEVEL_LOG_S:
+                log_peak = self._window_peak
+                self._window_start = now
+                self._window_peak = 0.0
+        if log_peak is not None:
+            _input_logger.info(f"[INPUT] peak level last {int(INPUT_LEVEL_LOG_S)}s: {_dbfs(log_peak):.0f} dBFS")
+        if emit is not None:
+            state, db = emit
+            if state == "silent":
+                _input_logger.warning(f"[INPUT] no signal for {int(INPUT_SILENT_S)}s (peak {db:.0f} dBFS, "
+                                      f"threshold {INPUT_SILENT_DBFS:.0f} dBFS) - check the mixer output and the cable")
+            else:
+                _input_logger.info(f"[INPUT] signal back (peak {db:.0f} dBFS)")
+            sink = self._sink
+            if sink is not None:
+                try:
+                    sink(state, db)
+                except Exception as e:
+                    _input_logger.warning(f"[INPUT] signal sink failed: {e}")
+
+
+input_signal = _InputSignalWatch()
+
+
+def observe_input_int16(samples):
+    """Capture paths with s16 PCM: a numpy int16 array or raw little-endian bytes."""
+    try:
+        arr = np.frombuffer(samples, dtype=np.int16) if isinstance(samples, (bytes, bytearray, memoryview)) else samples
+        if arr.size:
+            input_signal.observe_peak(float(np.abs(arr.astype(np.int32)).max()) / 32768.0)
+    except Exception:
+        pass   # the watch must never break capture
+
+
+def observe_input_float(samples):
+    """Capture paths with float32 samples in -1..1."""
+    try:
+        if samples.size:
+            input_signal.observe_peak(float(np.abs(samples).max()))
+    except Exception:
+        pass   # the watch must never break capture
 
 
 # ---------------------------------------------------------------------------

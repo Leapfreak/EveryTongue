@@ -1176,6 +1176,7 @@
   "web.rsPreparing": "Preparing speech engine...",
   "web.rsFailedHost": "Speech engine did not start: {0} — tap Reset Pipeline in the host panel",
   "web.rsFailed": "Captions are not available right now",
+  "web.rsNoSignalHost": "No signal on the audio input - check the mixer output and the cable",
   "web.rsWaitMicHost": "Waiting for microphone — open Host Controls and tap Broadcast Mic",
   "web.rsWaitMic": "Waiting for the host to start the microphone…",
   "web.setBootstrap": "First-time setup: choose your engines, paste your API keys, and set an admin PIN to secure this server.",

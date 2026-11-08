@@ -14,6 +14,7 @@ Namespace Services.Rooms
     ''' Wire protocol (room-scoped WebSocket text frame):
     '''   {"type":"roomStatus","scope":"stt"|"translation","state":"preparing"|"ready"}
     '''   {"type":"roomStatus","scope":"stt","state":"failed","detail":"<engine's reason>"}
+    '''   {"type":"roomStatus","scope":"input","state":"silent"|"ok"}   (capture input signal, see SetInputSignal)
     '''
     ''' When the caller supplies an STT STATE probe (the engine says starting / ready /
     ''' failed), the STT wait has no timer and no fail-open: it ends on the engine's own
@@ -38,6 +39,8 @@ Namespace Services.Rooms
             Public TranslationReady As Boolean
             Public SttFailed As Boolean
             Public SttFailDetail As String = ""
+            ''' <summary>The capture input has no signal (the host is told until it returns).</summary>
+            Public InputSilent As Boolean
             ''' <summary>Which watch owns this state. A replacing watch (engine restart)
             ''' increments it; an older watch still finishing must not broadcast or
             ''' change state (it would report the stopped engine as "failed").</summary>
@@ -75,6 +78,7 @@ Namespace Services.Rooms
             If String.IsNullOrEmpty(roomId) OrElse (sttProbe Is Nothing AndAlso sttStateProbe Is Nothing) Then Return
             Dim st = _states.GetOrAdd(roomId, Function(k) New RoomState())
             Dim gen As Integer
+            Dim wasSilent = False
             SyncLock st
                 If st.Watching AndAlso Not replace Then
                     ' Already tracked — do NOT re-broadcast to the whole room (that would flash
@@ -91,7 +95,11 @@ Namespace Services.Rooms
                 st.SttFailDetail = ""
                 st.TranslationApplies = (translationProbe IsNot Nothing)
                 st.TranslationReady = (translationProbe Is Nothing)
+                ' A new engine starts a new capture with a fresh signal watch.
+                wasSilent = st.InputSilent
+                st.InputSilent = False
             End SyncLock
+            If wasSilent Then Send(roomId, "input", "ok")
 
             ' Only announce engines that are STILL loading. If STT is already ready (e.g. a second
             ' conversation room reusing the already-warm shared live-server) nothing is broadcast,
@@ -239,6 +247,25 @@ Namespace Services.Rooms
             If st.TranslationApplies AndAlso Not st.TranslationReady Then
                 SendTo(clientId, "translation", "preparing")
             End If
+            If st.InputSilent Then SendTo(clientId, "input", "silent")
+        End Sub
+
+        ''' <summary>
+        ''' The room's capture input lost (False) or regained (True) its signal. Sent to
+        ''' the room as {"type":"roomStatus","scope":"input","state":"silent"|"ok"}; the web
+        ''' client shows the host "No signal on audio input" until "ok". Only changes are sent.
+        ''' </summary>
+        Public Sub SetInputSignal(roomId As String, hasSignal As Boolean)
+            If String.IsNullOrEmpty(roomId) Then Return
+            ' Normally the room's Watch made the state. If not, the new state must not claim
+            ' the engine is loading (a late joiner would get "preparing" and a disabled mic).
+            Dim st = _states.GetOrAdd(roomId, Function(k) New RoomState With {.SttReady = True, .TranslationReady = True})
+            Dim changed As Boolean
+            SyncLock st
+                changed = (st.InputSilent = hasSignal)
+                st.InputSilent = Not hasSignal
+            End SyncLock
+            If changed Then Send(roomId, "input", If(hasSignal, "ok", "silent"))
         End Sub
 
         ''' <summary>Forget a room's readiness state (on room close).</summary>

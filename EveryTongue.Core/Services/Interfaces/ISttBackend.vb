@@ -22,6 +22,11 @@ Namespace Services.Interfaces
         ''' </summary>
         Event OutputCommittedTranslated As EventHandler(Of SttTranslatedCommitEventArgs)
         Event ErrorReceived As EventHandler(Of String)
+        ''' <summary>
+        ''' The capture input lost (False) or regained (True) its signal: about 10 s of
+        ''' chunks below the live-server's silence level, then the first chunk above it.
+        ''' </summary>
+        Event InputSignalChanged As EventHandler(Of Boolean)
 
         ' Lifecycle
         Sub Start(config As SttSessionConfig)

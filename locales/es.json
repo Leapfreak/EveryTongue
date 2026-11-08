@@ -1176,6 +1176,7 @@
   "web.rsPreparing": "Preparando el motor de voz...",
   "web.rsFailedHost": "El motor de voz no ha arrancado: {0}. Toca Reiniciar pipeline en el panel del anfitrión",
   "web.rsFailed": "Los subtítulos no están disponibles en este momento",
+  "web.rsNoSignalHost": "No hay señal en la entrada de audio: revisa la salida de la mesa de mezclas y el cable",
   "web.rsWaitMicHost": "Esperando el micrófono — abre los controles de anfitrión y toca Emitir micrófono",
   "web.rsWaitMic": "Esperando a que el anfitrión active el micrófono…",
   "web.setBootstrap": "Configuración inicial: elige los motores, pega las claves API y establece un PIN de administrador para proteger este servidor.",
