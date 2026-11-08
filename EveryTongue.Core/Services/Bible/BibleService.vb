@@ -87,7 +87,7 @@ Namespace Services.Bible
         ' "La primera, Timoteu 6:10"-shaped prefixes) and the bare verse word
         ' (context pass) remain.
         Private Shared ReadOnly RefPattern As New Regex(
-            "(?<book>(?:\d\s*)?[\p{Lu}\p{Ll}][\p{Ll}]+(?:\s+(?:[\p{Ll}]{1,3}\s+)?[\p{Lu}\p{Ll}][\p{Ll}]+)*)(?:\s*,)?\s+(?:(?:[\p{Ll}]{1,3}\s+){0,2}(?<chapword>[\p{Lu}\p{Ll}][\p{Ll}'’]+)\s+)?(?<chapter>\d{1,3})(?!\d)(?:\s*:\s*(?<verse>\d{1,3})(?:\s*-\s*(?<vend>\d{1,3})|\s*,?\s+(?<rangeword>[\p{Ll}]{1,7})\s+(?<vend>\d{1,3})(?!\d))?|(?:\s*,)?\s+(?<versword>[\p{Lu}\p{Ll}][\p{Ll}'’]+)\s+(?<verse>\d{1,3})(?:\s*-\s*(?<vend>\d{1,3})|\s*,?\s+(?<rangeword>[\p{Ll}]{1,7})\s+(?<vend>\d{1,3})(?!\d))?)?",
+            "(?<book>(?:\d\s*)?[\p{Lu}\p{Ll}][\p{Ll}]+(?:\s+(?:[\p{Ll}]{1,3}\s+)?[\p{Lu}\p{Ll}][\p{Ll}]+)*)(?:\s*,)?\s+(?:(?:[\p{Ll}]{1,3}\s+){0,2}(?<chapword>[\p{Lu}\p{Ll}][\p{Ll}'’]+)\s+)?(?<chapter>\d{1,3})(?!\d)(?:\s*:\s*(?<verse>\d{1,3})(?:\s*-\s*(?<vend>\d{1,3})|\s*,?\s+(?<rangeword>[\p{Ll}]{1,7})\s+(?<vend>\d{1,3})(?!\d))?|(?:\s*,)?\s+(?<versword>[\p{Lu}\p{Ll}][\p{Ll}'’]+)\s+(?:[\p{Ll}]{1,3}\s+){0,2}(?:[\p{Ll}]{1,2}['’])?(?<verse>\d{1,3})(?:\s*-\s*(?<vend>\d{1,3})|\s*,?\s+(?<rangeword>[\p{Ll}]{1,7})\s+(?<vend>\d{1,3})(?!\d))?)?",
             RegexOptions.Compiled)
 
 
@@ -1480,9 +1480,13 @@ Namespace Services.Bible
 
         ''' <summary>Bare "versword N" ("Versículo 18", "versículo 7-9") — versword
         ''' validated against the locale set by the caller; capital allowed (STT
-        ''' capitalizes after the periods it inserts).</summary>
+        ''' capitalizes after the periods it inserts). Between the verse word and the
+        ''' number: the same short connectors RefPattern accepts before a chapter word
+        ''' (up to two 1-3 letter lowercase words), or one short elided word joined by an
+        ''' apostrophe - structure only, no word list ("versets del 35 al 42", "versets de
+        ''' l'1 al 17"; field 2026-09-27 .. 2026-11-08, seven misses).</summary>
         Private Shared ReadOnly BareVersePattern As New Regex(
-            "(?<versword>[\p{Lu}\p{Ll}][\p{Ll}'’]+)\s+(?<verse>\d{1,3})(?:\s*-\s*(?<vend>\d{1,3})|\s*,?\s+(?<rangeword>[\p{Ll}]{1,7})\s+(?<vend>\d{1,3})(?!\d))?",
+            "(?<versword>[\p{Lu}\p{Ll}][\p{Ll}'’]+)\s+(?:[\p{Ll}]{1,3}\s+){0,2}(?:[\p{Ll}]{1,2}['’])?(?<verse>\d{1,3})(?:\s*-\s*(?<vend>\d{1,3})|\s*,?\s+(?<rangeword>[\p{Ll}]{1,7})\s+(?<vend>\d{1,3})(?!\d))?",
             RegexOptions.Compiled)
 
         ''' <summary>Record a full detection in the room's reading memory (bounded per-book map + recency pointer).</summary>

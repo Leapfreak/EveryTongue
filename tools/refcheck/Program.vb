@@ -248,6 +248,26 @@ Module Program
               "", 0, 0, 0, "a person called Joan Marc, then no chapter word -> no link")
 
         ' 2026-10-18 (es): the service's main reading, no comma before the chapter word.
+        ' Short connectors between the verse word and the number - structure only, the
+        ' same 1-3 letter rule as before a chapter word (fixed 2026-11-09).
+        Dim ctx10 As New RefContext()
+        Dim opts10 As New RefDetectionOptions With {.LangHint = "ca", .Context = ctx10, .UpdateContext = True}
+        Feed(svc, At(opts10, t0, 0), "Us porto a l'Evangeli de Lluc,")
+        CheckLast(svc, At(opts10, t0, 7), "Capítol cinc versets del 27 al 32.",
+              "Luk", 5, 27, 32, "'versets del 27 al 32' (2026-10-25)")
+        Feed(svc, At(opts10, t0, 379), "Avancem amb Lluc.")
+        Feed(svc, At(opts10, t0, 381), "Us porto el capítol 7.")
+        Check(svc, At(opts10, t0, 384), "Els versets del 36 al 50.",
+              "Luk", 7, 36, 50, "bare 'versets del 36 al 50' against the chapter just found")
+        Check(svc, New RefDetectionOptions With {.LangHint = "ca", .Context = New RefContext(), .UpdateContext = True},
+              "Joan Capítol 13, versets de l'1 al 17.",
+              "John", 13, 1, 17, "elided 'de l'1' (2026-11-08)")
+        Dim ctx11 As New RefContext()
+        Dim opts11 As New RefDetectionOptions With {.LangHint = "ca", .Context = ctx11, .UpdateContext = True}
+        Feed(svc, opts11, "l'Evangeli de Joan.")
+        CheckLast(svc, opts11, "El capítol 1, versets del 35 al 42.",
+              "John", 1, 35, 42, "'versets del 35 al 42' after a split reference (2026-09-27)")
+
         Dim ctx9 As New RefContext()
         Dim opts9 As New RefDetectionOptions With {.LangHint = "es", .Context = ctx9, .UpdateContext = True}
         Dim reading18 = "Así que si no os lo queréis perder, coged vuestro teléfono, vuestra Biblia y buscar en el Evangelio de Marcos en el capítulo ocho y empezaremos a leer desde el versículo 27."
