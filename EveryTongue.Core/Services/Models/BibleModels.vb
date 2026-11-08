@@ -126,6 +126,12 @@ Namespace Services.Models
         ''' follows within seconds; a "next caption" hours later (a microphone test "1, 2, 3"
         ''' after the service) must not complete it.</summary>
         Public Property PendingBookAtUtc As DateTime
+        ''' <summary>book_number of the last book named WITHOUT a number ("Avancem amb
+        ''' Lluc."), 0 = none. A bare chapter word + number heard within the split-reference
+        ''' window belongs to it.</summary>
+        Public Property NamedBookNumber As Integer
+        ''' <summary>When the named book was heard.</summary>
+        Public Property NamedBookAtUtc As DateTime
     End Class
 
     ''' <summary>Options for reference detection over live caption text.</summary>
@@ -139,5 +145,8 @@ Namespace Services.Models
         ''' <summary>Whether full detections may update the context (re-detection
         ''' passes over translated text must not).</summary>
         Public Property UpdateContext As Boolean = True
+        ''' <summary>When the caption was heard; Nothing = now. Replays (tools/refcheck,
+        ''' log corpora) pass the recorded time so the time windows behave as live.</summary>
+        Public Property NowUtc As DateTime?
     End Class
 End Namespace

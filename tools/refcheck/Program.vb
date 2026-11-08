@@ -198,6 +198,71 @@ Module Program
         Check(svc, opts5, "I el verset 165 diu.",
               "Ps", 119, 165, 165, "stays with Psalm 119")
 
+        ' ── Field misses 2026-10-11 .. 2026-11-08 (fixed 2026-11-09) ──
+        ' Real captions in their real order, with the real gaps (NowUtc), from five services
+        ' replayed through the detector. Three general rules: a book named without a number
+        ' owns a following bare chapter word for 60 s; "Marcos en el capítulo" resolves like
+        ' "Marcos, en el capítulo"; a spoken range word ends a verse range with no colon.
+        Dim t0 = New DateTime(2026, 10, 25, 11, 25, 28, DateTimeKind.Utc)
+        Dim ctx6 As New RefContext()
+        Dim opts6 As New RefDetectionOptions With {.LangHint = "ca", .Context = ctx6, .UpdateContext = True}
+        Check(svc, At(opts6, t0, 0), "Us porto a l'Evangeli de Lluc,",
+              "", 0, 0, 0, "book named without a number (2026-10-25)")
+        Feed(svc, At(opts6, t0, 3), "El primer pas on veiem una taula.")
+        Check(svc, At(opts6, t0, 3), "Capítol 5.",
+              "Luk", 5, 0, 0, "bare chapter belongs to the book named 3 s before, a caption in between")
+        Check(svc, At(opts6, t0, 7), "Capítol cinc versets del 27 al 32.",
+              "Luk", 5, 0, 0, "spoken chapter number")
+        Check(svc, At(opts6, t0, 30), "Hi ha un paralític i els cura, i de seguit, ja en el capítol 5, diu això.",
+              "Luk", 5, 0, 0, "chapter word mid-caption, 30 s after the name")
+        Check(svc, At(opts6, t0, 176), "És molt interessant si rellegiu el verset 29.",
+              "Luk", 5, 29, 29, "bare verse then resolves against that chapter (Levi's banquet, Luke 5:29)")
+        Feed(svc, At(opts6, t0, 379), "Avancem amb Lluc.")
+        Check(svc, At(opts6, t0, 381), "Us porto el capítol 7.",
+              "Luk", 7, 0, 0, "chapter after two ordinary words")
+        Check(svc, At(opts6, t0, 389), "Lluc 7 36 al 50.",
+              "Luk", 7, 36, 50, "range word ends a verse range with no colon")
+        Feed(svc, At(opts6, t0, 607), "Avancem a l'Evangeli de Lluc.")
+        Check(svc, At(opts6, t0, 609), "Anem al capítol 14.",
+              "Luk", 14, 0, 0, "named book wins over the remembered Luke 7")
+        Check(svc, At(opts6, t0, 611), "Capítol 14 de Lluc.",
+              "Luk", 14, 0, 0, "book named after the chapter in the same caption")
+        Check(svc, At(opts6, t0, 614), "Versets 1 i 2 i després.",
+              "Luk", 14, 1, 2, "verses follow Luke 14 (was Luke 7:1-2, a wrong link)")
+
+        ' The 60 s window, the chapter check, and no named book at all.
+        Dim ctx7 As New RefContext()
+        Dim opts7 As New RefDetectionOptions With {.LangHint = "ca", .Context = ctx7, .UpdateContext = True}
+        Feed(svc, At(opts7, t0, 0), "Avancem amb Lluc.")
+        Check(svc, At(opts7, t0, 90), "Anem al capítol 3.",
+              "", 0, 0, 0, "named 90 s before -> too old, no link")
+        Feed(svc, At(opts7, t0, 100), "Avancem amb Lluc.")
+        Check(svc, At(opts7, t0, 102), "Anem al capítol 30.",
+              "", 0, 0, 0, "Luke has 24 chapters -> no link")
+        Dim ctx8 As New RefContext()
+        Dim opts8 As New RefDetectionOptions With {.LangHint = "ca", .Context = ctx8, .UpdateContext = True}
+        Check(svc, At(opts8, t0, 0), "Anem al capítol 14.",
+              "", 0, 0, 0, "no book named -> no link")
+        Feed(svc, At(opts8, t0, 10), "Jo voldria en Joan Marc, tu m'acompanyés.")
+        Check(svc, At(opts8, t0, 20), "Com a mínim tres vegades.",
+              "", 0, 0, 0, "a person called Joan Marc, then no chapter word -> no link")
+
+        ' 2026-10-18 (es): the service's main reading, no comma before the chapter word.
+        Dim ctx9 As New RefContext()
+        Dim opts9 As New RefDetectionOptions With {.LangHint = "es", .Context = ctx9, .UpdateContext = True}
+        Dim reading18 = "Así que si no os lo queréis perder, coged vuestro teléfono, vuestra Biblia y buscar en el Evangelio de Marcos en el capítulo ocho y empezaremos a leer desde el versículo 27."
+        Check(svc, opts9, reading18,
+              "Mar", 8, 0, 0, "'Marcos en el capítulo ocho' resolves like 'Marcos, en el capítulo ocho'")
+        CheckLast(svc, New RefDetectionOptions With {.LangHint = "es", .Context = New RefContext(), .UpdateContext = True}, reading18,
+              "Mar", 8, 27, 27, "... and the verse in the same caption")
+
+        ' 2026-10-11: comma before the range word.
+        CheckLast(svc, New RefDetectionOptions With {.LangHint = "ca", .Context = New RefContext(), .UpdateContext = True},
+              "Evangeli segons Sant Lluc, amb el capítol 9, versets del 57 al 62, l'Evangeli de Lluc, capítol 9, versets 57, al 62.",
+              "Luk", 9, 57, 62, "'versets 57, al 62' is a range")
+        Check(svc, New RefDetectionOptions With {.LangHint = "ca"}, "Salm 119, verset 40, durant 3 dies.",
+              "Ps", 119, 40, 40, "comma + unknown connector 'durant' -> still no range")
+
         ' ── Typed lookups (ParseReferenceAsync) after the static-table removal ──
         CheckParse(svc, "Salms 23", "Ps", 230, 23, "typed Catalan title resolves via the derived index")
         CheckParse(svc, "Ps 23", "Ps", 230, 23, "typed wire code resolves via StandardBookNumbers")
@@ -246,6 +311,33 @@ Module Program
         Dim tag = If(ok, "PASS", "FAIL")
         If Not ok Then _failures += 1
         Console.WriteLine($"{tag}  [{label}] ""{reference}"" -> {got} (want {book}({bookNumber}) {chapter})")
+    End Sub
+
+    ''' <summary>The options with the caption time set <paramref name="seconds"/> after <paramref name="t0"/>.</summary>
+    Private Function At(opts As RefDetectionOptions, t0 As DateTime, seconds As Integer) As RefDetectionOptions
+        opts.NowUtc = t0.AddSeconds(seconds)
+        Return opts
+    End Function
+
+    ''' <summary>A caption between the checked ones (it still updates the context).</summary>
+    Private Sub Feed(svc As BibleService, opts As RefDetectionOptions, text As String)
+        svc.DetectReferencesInText(text, opts)
+    End Sub
+
+    ''' <summary>Like Check, but compares the LAST reference ("chapter, then verses" captions give two).</summary>
+    Private Sub CheckLast(svc As BibleService, opts As RefDetectionOptions, text As String,
+                          book As String, chapter As Integer, vStart As Integer, vEnd As Integer, label As String)
+        Dim refs = svc.DetectReferencesInText(text, opts)
+        Dim got = "none"
+        Dim ok = False
+        If refs.Count > 0 Then
+            Dim r = refs(refs.Count - 1).Reference
+            got = $"{r.Book} {r.Chapter}:{r.VerseStart}-{r.VerseEnd}"
+            ok = r.Book = book AndAlso r.Chapter = chapter AndAlso r.VerseStart = vStart AndAlso r.VerseEnd = vEnd
+        End If
+        Dim tag = If(ok, "PASS", "FAIL")
+        If Not ok Then _failures += 1
+        Console.WriteLine($"{tag}  [{label}] ""{text}"" -> last {got} (want {book} {chapter}:{vStart}-{vEnd})")
     End Sub
 
     Private Sub Check(svc As BibleService, opts As RefDetectionOptions, text As String,

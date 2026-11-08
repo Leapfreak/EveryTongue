@@ -87,7 +87,7 @@ Namespace Services.Bible
         ' "La primera, Timoteu 6:10"-shaped prefixes) and the bare verse word
         ' (context pass) remain.
         Private Shared ReadOnly RefPattern As New Regex(
-            "(?<book>(?:\d\s*)?[\p{Lu}\p{Ll}][\p{Ll}]+(?:\s+(?:[\p{Ll}]{1,3}\s+)?[\p{Lu}\p{Ll}][\p{Ll}]+)*)(?:\s*,)?\s+(?:(?:[\p{Ll}]{1,3}\s+){0,2}(?<chapword>[\p{Lu}\p{Ll}][\p{Ll}'’]+)\s+)?(?<chapter>\d{1,3})(?!\d)(?:\s*:\s*(?<verse>\d{1,3})(?:\s*-\s*(?<vend>\d{1,3})|\s+(?<rangeword>[\p{Ll}]{1,7})\s+(?<vend>\d{1,3})(?!\d))?|(?:\s*,)?\s+(?<versword>[\p{Lu}\p{Ll}][\p{Ll}'’]+)\s+(?<verse>\d{1,3})(?:\s*-\s*(?<vend>\d{1,3})|\s+(?<rangeword>[\p{Ll}]{1,7})\s+(?<vend>\d{1,3})(?!\d))?)?",
+            "(?<book>(?:\d\s*)?[\p{Lu}\p{Ll}][\p{Ll}]+(?:\s+(?:[\p{Ll}]{1,3}\s+)?[\p{Lu}\p{Ll}][\p{Ll}]+)*)(?:\s*,)?\s+(?:(?:[\p{Ll}]{1,3}\s+){0,2}(?<chapword>[\p{Lu}\p{Ll}][\p{Ll}'’]+)\s+)?(?<chapter>\d{1,3})(?!\d)(?:\s*:\s*(?<verse>\d{1,3})(?:\s*-\s*(?<vend>\d{1,3})|\s*,?\s+(?<rangeword>[\p{Ll}]{1,7})\s+(?<vend>\d{1,3})(?!\d))?|(?:\s*,)?\s+(?<versword>[\p{Lu}\p{Ll}][\p{Ll}'’]+)\s+(?<verse>\d{1,3})(?:\s*-\s*(?<vend>\d{1,3})|\s*,?\s+(?<rangeword>[\p{Ll}]{1,7})\s+(?<vend>\d{1,3})(?!\d))?)?",
             RegexOptions.Compiled)
 
 
@@ -97,8 +97,10 @@ Namespace Services.Bible
         ''' <summary>At a position: a number, optional spaces, then a word.</summary>
         Private Shared ReadOnly NumberedBookPattern As New Regex("\G(?<n>\d{1,3})\s*(?<w>[\p{L}][\p{L}'’-]+)", RegexOptions.Compiled)
 
+        ''' <remarks>The range end may also follow a spoken range word ("Lluc 7 36 al 50",
+        ''' field 2026-10-25), validated against the locale set like the colon forms.</remarks>
         Private Shared ReadOnly ImplicitVersePattern As New Regex(
-            "\G(?:\s*,\s*|\s+)(?<v1>\d{1,3})(?![\d:])(?:(?:\s*,\s*|\s+)(?<v2>\d{1,3})(?![\d:]))?",
+            "\G(?:\s*,\s*|\s+)(?<v1>\d{1,3})(?![\d:])(?:(?:\s*,\s*|\s+)(?<v2>\d{1,3})(?![\d:])|\s*,?\s+(?<rangeword>[\p{Ll}]{1,7})\s+(?<v2>\d{1,3})(?![\d:]))?",
             RegexOptions.Compiled)
 
         ''' <summary>A caption that STARTS with a chapter number, optionally after up to
@@ -962,6 +964,17 @@ Namespace Services.Bible
                        SpokenChapterWords.Value.Contains(BookAliasIndex.Fold(bookName.Substring(lastSpace + 1))) Then
                         bookName = bookName.Substring(0, lastSpace).TrimEnd()
                         hadChapterWord = True
+                        ' ... and the short connector words before it, the same 1-3 letter words
+                        ' the pattern accepts after a comma: "Marcos en el capítulo ocho" must
+                        ' resolve like "Marcos, en el capítulo ocho" (field 2026-10-18, the
+                        ' service's main reading was missed).
+                        For k = 1 To 2
+                            Dim sp = bookName.LastIndexOf(" "c)
+                            If sp <= 0 Then Exit For
+                            Dim w = bookName.Substring(sp + 1)
+                            If w.Length > 3 OrElse Not w.All(AddressOf Char.IsLower) Then Exit For
+                            bookName = bookName.Substring(0, sp).TrimEnd()
+                        Next
                     End If
                 End If
                 If resolved Is Nothing Then resolved = ResolveCaptionBook(bookName)
@@ -1105,19 +1118,26 @@ Namespace Services.Bible
             ' word in the phrase ("versículo 15 del salmo") rescues back to that
             ' book's remembered chapter — the preacher's own disambiguation.
             Dim ctx = opts?.Context
+            ' One time for the whole caption: the windows (split reference, named book,
+            ' context expiry) compare caption times, and a replay can pass its own.
+            Dim atUtc = If(opts?.NowUtc, DateTime.UtcNow)
             If ctx IsNot Nothing Then
                 If opts.UpdateContext Then
                     ' Split reference: the previous caption ended with a book name and this
                     ' one starts with its chapter ("Joan." + "1 39 ."). Consumed here, then
                     ' replaced from THIS caption's ending below.
-                    Dim split = DetectSplitReference(ctx, text, scanText, detectedRefs, subRanges)
+                    Dim split = DetectSplitReference(ctx, text, scanText, detectedRefs, subRanges, atUtc)
                     If split IsNot Nothing Then detectedRefs.Insert(0, split)
                     ctx.PendingBookNumber = 0
                     ctx.PendingBookAmbiguous = False
-                    SetPendingBook(ctx, scanText)
+                    SetPendingBook(ctx, scanText, atUtc)
                     For Each d In detectedRefs
-                        RememberContext(ctx, d.Reference)
+                        RememberContext(ctx, d.Reference, atUtc)
                     Next
+                    ' Before the bare-verse pass, so "Capítol cinc versets ..." resolves its
+                    ' verses against the chapter found here.
+                    SetNamedBook(ctx, scanText, detectedRefs, atUtc)
+                    DetectNamedBookChapters(ctx, text, scanText, detectedRefs, subRanges, atUtc)
                 End If
                 For Each m As Match In BareVersePattern.Matches(scanText)
                     If Not SpokenVerseWords.Value.Contains(BookAliasIndex.Fold(m.Groups("versword").Value)) Then Continue For
@@ -1154,7 +1174,7 @@ Namespace Services.Bible
                     For Each cand In candidates
                         Dim e As RefContext.BookEntry = Nothing
                         If Not ctx.Books.TryGetValue(cand, e) Then Continue For
-                        If (DateTime.UtcNow - e.LastSeenUtc).TotalMinutes > ContextExpiryMinutes Then Continue For
+                        If (atUtc - e.LastSeenUtc).TotalMinutes > ContextExpiryMinutes Then Continue For
                         ' The current chapter first, then this book's earlier chapters: a
                         ' passing "salm 1" inside a Psalm 119 sermon must not make "verset
                         ' 165" impossible (field 2026-09-13).
@@ -1182,7 +1202,7 @@ Namespace Services.Bible
                         End If
                     Next
 
-                    entry.LastSeenUtc = DateTime.UtcNow
+                    entry.LastSeenUtc = atUtc
                     entry.Verse = vStart
                     ctx.LastBook = bookNum
                     detectedRefs.Add(New DetectedReference With {
@@ -1227,7 +1247,11 @@ Namespace Services.Bible
             vStart = v1
             vEnd = v1
             spanEnd = vm.Groups("v1").Index + vm.Groups("v1").Length
-            If vm.Groups("v2").Success AndAlso Not StartsNumberedBook(scanText, vm.Groups("v2").Index) Then
+            ' A spoken connector must be a known range word ("36 al 50"); any other word
+            ' keeps the single verse, as in the colon forms.
+            Dim rangeOk = Not vm.Groups("rangeword").Success OrElse
+                          SpokenRangeWords.Value.Contains(BookAliasIndex.Fold(vm.Groups("rangeword").Value))
+            If rangeOk AndAlso vm.Groups("v2").Success AndAlso Not StartsNumberedBook(scanText, vm.Groups("v2").Index) Then
                 Dim v2 = Integer.Parse(vm.Groups("v2").Value)
                 If v2 > v1 AndAlso v2 <= maxV Then
                     vEnd = v2
@@ -1288,7 +1312,7 @@ Namespace Services.Bible
         ''' Same gates as a direct detection: abbreviations never count, and a
         ''' lowercase name that is also an ordinary word is not trusted.
         ''' </summary>
-        Private Shared Sub SetPendingBook(ctx As RefContext, scanText As String)
+        Private Shared Sub SetPendingBook(ctx As RefContext, scanText As String, atUtc As DateTime)
             Dim m = TrailingNamePattern.Match(scanText)
             If Not m.Success Then Return
             Dim resolved = ResolveCaptionBook(m.Groups("name").Value)
@@ -1298,7 +1322,7 @@ Namespace Services.Bible
             If Not BookAliasIndex.NormName(m.Groups("name").Value).EndsWith(resolved.ResolvedName, StringComparison.OrdinalIgnoreCase) Then Return
             ctx.PendingBookNumber = resolved.BookNumber
             ctx.PendingBookAmbiguous = resolved.Ambiguous
-            ctx.PendingBookAtUtc = DateTime.UtcNow
+            ctx.PendingBookAtUtc = atUtc
         End Sub
 
         ''' <summary>
@@ -1310,10 +1334,10 @@ Namespace Services.Bible
         ''' </summary>
         Private Shared Function DetectSplitReference(ctx As RefContext, text As String, scanText As String,
                                                      detectedRefs As List(Of DetectedReference),
-                                                     subRanges As List(Of SubRange)) As DetectedReference
+                                                     subRanges As List(Of SubRange), atUtc As DateTime) As DetectedReference
             Dim bookNum = ctx.PendingBookNumber
             If bookNum = 0 Then Return Nothing
-            If (DateTime.UtcNow - ctx.PendingBookAtUtc).TotalSeconds > SplitReferenceMaxSeconds Then Return Nothing
+            If (atUtc - ctx.PendingBookAtUtc).TotalSeconds > SplitReferenceMaxSeconds Then Return Nothing
             Dim code As String = Nothing
             If Not CodeForNumber.TryGetValue(bookNum, code) Then Return Nothing
             Dim m = LeadingChapterPattern.Match(scanText)
@@ -1379,18 +1403,90 @@ Namespace Services.Bible
         ''' Public: the /api/rooms/{id}/reading endpoint applies the same window.</summary>
         Public Const ContextExpiryMinutes As Integer = 30
         ''' <summary>Longest gap between a caption ending with a book name and the next
-        ''' caption that may complete it as a split reference.</summary>
+        ''' caption that may complete it as a split reference. Also the window in which a
+        ''' book named without a number owns a following bare chapter word.</summary>
         Public Const SplitReferenceMaxSeconds As Integer = 60
+
+        ''' <summary>A word (with an optional digit before it) that may be a book name.</summary>
+        Private Shared ReadOnly BookTokenPattern As New Regex("(?:\d\s*)?[\p{L}][\p{L}'’-]+", RegexOptions.Compiled)
+
+        ''' <summary>"chapword N" anywhere in the caption ("Anem al capítol 14.") - the
+        ''' chapter word is validated against the locale set by the caller.</summary>
+        Private Shared ReadOnly BareChapterPattern As New Regex(
+            "(?<chapword>[\p{Lu}\p{Ll}][\p{Ll}'’]+)\s+(?<chapter>\d{1,3})(?!\d)", RegexOptions.Compiled)
+
+        ''' <summary>
+        ''' Remember the last book this caption names WITHOUT a number (not part of a
+        ''' reference found in it): "Us porto a l'Evangeli de Lluc," / "Avancem amb Lluc."
+        ''' Same gates as a pending split book: abbreviations never count, and a lowercase
+        ''' name that is also an ordinary word is not trusted.
+        ''' </summary>
+        Private Shared Sub SetNamedBook(ctx As RefContext, scanText As String, detectedRefs As List(Of DetectedReference), atUtc As DateTime)
+            For Each tm As Match In BookTokenPattern.Matches(scanText)
+                Dim ti = tm.Index, tl = tm.Length
+                If detectedRefs.Any(Function(d) ti < d.StartIndex + d.Length AndAlso ti + tl > d.StartIndex) Then Continue For
+                Dim resolved = ResolveBookAlias(tm.Value)
+                If resolved Is Nothing OrElse resolved.Abbreviation Then Continue For
+                ' The whole word must be the name (ResolveBookAlias also tries suffixes).
+                If Not String.Equals(resolved.ResolvedName, BookAliasIndex.NormName(tm.Value), StringComparison.OrdinalIgnoreCase) Then Continue For
+                If LowercaseNameRejected(resolved, explicitRef:=False) Then Continue For
+                ctx.NamedBookNumber = resolved.BookNumber
+                ctx.NamedBookAtUtc = atUtc
+            Next
+        End Sub
+
+        ''' <summary>
+        ''' A bare chapter word + number ("Capítol 5.", "Us porto el capítol 7.") belongs to
+        ''' the book named without a number in the last <see cref="SplitReferenceMaxSeconds"/>
+        ''' - in this caption or an earlier one. The general form of the split reference:
+        ''' preachers name the book, then the chapter a caption or two later (field
+        ''' 2026-10-25, three readings missed). The chapter word is the evidence; the
+        ''' chapter must exist in the book.
+        ''' </summary>
+        Private Shared Sub DetectNamedBookChapters(ctx As RefContext, text As String, scanText As String,
+                                                   detectedRefs As List(Of DetectedReference),
+                                                   subRanges As List(Of SubRange), atUtc As DateTime)
+            Dim bookNum = ctx.NamedBookNumber
+            If bookNum = 0 Then Return
+            If (atUtc - ctx.NamedBookAtUtc).TotalSeconds > SplitReferenceMaxSeconds Then Return
+            Dim code As String = Nothing
+            If Not CodeForNumber.TryGetValue(bookNum, code) Then Return
+            For Each m As Match In BareChapterPattern.Matches(scanText)
+                If Not SpokenChapterWords.Value.Contains(BookAliasIndex.Fold(m.Groups("chapword").Value)) Then Continue For
+                Dim start = m.Index, length = m.Length
+                If detectedRefs.Any(Function(d) start < d.StartIndex + d.Length AndAlso start + length > d.StartIndex) Then Continue For
+                Dim chap = Integer.Parse(m.Groups("chapter").Value)
+                Dim maxCh = If(_aliasIndex?.MaxChapter(bookNum), 0)
+                If chap < 1 OrElse (maxCh > 0 AndAlso chap > maxCh) Then Continue For
+                ' An end inside a substituted spoken number underlines the whole word.
+                For Each r In subRanges
+                    If start + length > r.Start AndAlso start + length <= r.EndEx Then
+                        length = r.EndEx - start
+                        Exit For
+                    End If
+                Next
+                Dim found As New DetectedReference With {
+                    .Reference = New BibleReference With {
+                        .Book = code, .BookNumber = bookNum, .Chapter = chap, .IsValid = True},
+                    .MatchedText = text.Substring(start, length),
+                    .StartIndex = start,
+                    .Length = length,
+                    .FromContext = True
+                }
+                detectedRefs.Add(found)
+                RememberContext(ctx, found.Reference, atUtc)
+            Next
+        End Sub
 
         ''' <summary>Bare "versword N" ("Versículo 18", "versículo 7-9") — versword
         ''' validated against the locale set by the caller; capital allowed (STT
         ''' capitalizes after the periods it inserts).</summary>
         Private Shared ReadOnly BareVersePattern As New Regex(
-            "(?<versword>[\p{Lu}\p{Ll}][\p{Ll}'’]+)\s+(?<verse>\d{1,3})(?:\s*-\s*(?<vend>\d{1,3})|\s+(?<rangeword>[\p{Ll}]{1,7})\s+(?<vend>\d{1,3})(?!\d))?",
+            "(?<versword>[\p{Lu}\p{Ll}][\p{Ll}'’]+)\s+(?<verse>\d{1,3})(?:\s*-\s*(?<vend>\d{1,3})|\s*,?\s+(?<rangeword>[\p{Ll}]{1,7})\s+(?<vend>\d{1,3})(?!\d))?",
             RegexOptions.Compiled)
 
         ''' <summary>Record a full detection in the room's reading memory (bounded per-book map + recency pointer).</summary>
-        Private Shared Sub RememberContext(ctx As RefContext, ref As BibleReference)
+        Private Shared Sub RememberContext(ctx As RefContext, ref As BibleReference, atUtc As DateTime)
             If ref Is Nothing OrElse ref.BookNumber = 0 OrElse ref.Chapter < 1 Then Return
             Dim e As RefContext.BookEntry = Nothing
             If Not ctx.Books.TryGetValue(ref.BookNumber, e) Then
@@ -1405,7 +1501,7 @@ Namespace Services.Bible
             If e.Chapter > 0 AndAlso e.Chapter <> ref.Chapter Then SwitchChapter(e, ref.Chapter)
             e.Chapter = ref.Chapter
             e.Verse = ref.VerseStart
-            e.LastSeenUtc = DateTime.UtcNow
+            e.LastSeenUtc = atUtc
             ctx.LastBook = ref.BookNumber
         End Sub
 
