@@ -483,6 +483,12 @@ body {
 }
 .bible-stop-btn:active { background: #f44 }
 
+/* Settings > "Read scripture aloud" off (the default): no read buttons to tap by accident. */
+body.bible-read-off .bible-verse-speak,
+body.bible-read-off #btnReadAll,
+body.bible-read-off .bible-stop-btn { display: none }
+body.bible-read-off .bible-read-all-bar:not(:has(#btnBibleTx)) { display: none }
+
 .bible-ref-link {
     color: #47f;
     text-decoration: underline;

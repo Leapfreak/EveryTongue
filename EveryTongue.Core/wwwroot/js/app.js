@@ -92,7 +92,7 @@ var T={connecting:'Connecting...',connected:'Connected',disconnected:'Disconnect
     bold:'Bold',font:'Font',style:'Style',voice:'Voice',speed:'Speed',color:'Text Color',
     slow:'Slow',normal:'Normal',fast:'Fast',vfast:'Very Fast',
     start:'Start',stop:'Stop',restart:'Restart',clear:'Clear',
-    saveTranscript:'Save Transcript',transLang:'Translation',remote:'Remote Control',settings:'Settings',readAloud:'Read aloud',keepScreen:'Keep screen on',scrollDir:'Scroll Direction',scrollUp:'Bottom-up (newest at bottom)',scrollDown:'Top-down (newest at top)',tags:'Tags',tagOff:'Off',tagLang:'Language',tagTime:'Time',tagBoth:'Language + Time',bible:'Bible',bibleOT:'Old Testament',bibleNT:'New Testament',bibleSearch:'Search',bibleNoResults:'No results found',bibleSelectTrans:'Select a translation',cloudVoice:'Every Tongue Voices',ttsBehind:'{0} behind \u2014 tap to skip',readAll:'Read All',readVerse:'Read',bibleTranslate:'Translate',bibleOriginal:'Original',hostSpeaker:'Speaker',hostSpeakerDefault:'(template default)',hostMode:'Connectivity',hostModeOnline:'Online',hostModeOffline:'Offline',chooseLang:'Choose your language',lpPopular:'Popular',lpAll:'All Languages',searchLangs:'Search languages...',noTranslation:'No translation',browseAll:'Browse All',adminLabel:'Administrator',adminPin:'PIN',adminBad:'Invalid PIN',adminOk:'Admin access granted',lpViaEnglish:'via English',hostPivot:'Translation pivot',
+    saveTranscript:'Save Transcript',transLang:'Translation',remote:'Remote Control',settings:'Settings',readAloud:'Read aloud',keepScreen:'Keep screen on',scrollDir:'Scroll Direction',scrollUp:'Bottom-up (newest at bottom)',scrollDown:'Top-down (newest at top)',tags:'Tags',tagOff:'Off',tagLang:'Language',tagTime:'Time',tagBoth:'Language + Time',bible:'Bible',bibleOT:'Old Testament',bibleNT:'New Testament',bibleSearch:'Search',bibleNoResults:'No results found',bibleSelectTrans:'Select a translation',cloudVoice:'Every Tongue Voices',ttsBehind:'{0} behind \u2014 tap to skip',readAll:'Read All',readVerse:'Read',bibleReadAloud:'Read scripture aloud',bibleTranslate:'Translate',bibleOriginal:'Original',hostSpeaker:'Speaker',hostSpeakerDefault:'(template default)',hostMode:'Connectivity',hostModeOnline:'Online',hostModeOffline:'Offline',chooseLang:'Choose your language',lpPopular:'Popular',lpAll:'All Languages',searchLangs:'Search languages...',noTranslation:'No translation',browseAll:'Browse All',adminLabel:'Administrator',adminPin:'PIN',adminBad:'Invalid PIN',adminOk:'Admin access granted',lpViaEnglish:'via English',hostPivot:'Translation pivot',
     home:'Home',shareRoom:'Share Room',roomQr:'Room QR',close:'Close',
     bibleRefPh:'John 3:16',bibleGo:'Go',bibleSearchPh:'Search...',
     roomLabel:'Room',diagTitle:'Captions received on this device (tap to hide)',
@@ -674,6 +674,10 @@ var rateSelect=document.getElementById('rateSelect');
 if(ss('voice'))selectedVoice=ss('voice');
 if(ss('rate')){speechRate=parseFloat(ss('rate'));rateSelect.value=ss('rate')}
 if(ss('speak')==='true'){speakEnabled=true;btnSpeak.classList.add('active');btnSpeak.innerHTML='&#128266; '+t('readAloud')}
+/* Scripture read buttons (per-verse play, Read All, Stop): OFF unless the user turns
+   them on - a stray tap while scrolling in church started the phone reading aloud. */
+var bibleReadEnabled=ss('bibleRead')==='true';
+showBibleReadState();
 (function(){var dn=ss('displayName');if(dn){var inp=document.getElementById('displayNameInput');if(inp)inp.value=dn}})()
 
 /* ── Voice synthesis ── */
@@ -734,6 +738,24 @@ function toggleSpeak(){
   if(speakEnabled){btnSpeak.classList.add('active');btnSpeak.innerHTML='&#128266; '+t('readAloud')}
   else{btnSpeak.classList.remove('active');btnSpeak.innerHTML='&#128264; '+t('readAloud');synth.cancel();clearTtsQueue()}
   sendTtsState();
+}
+
+function toggleBibleRead(){
+  bibleReadEnabled=!bibleReadEnabled;
+  ssSet('bibleRead',bibleReadEnabled);
+  LOG('toggleBibleRead → '+bibleReadEnabled);
+  if(!bibleReadEnabled&&bibleTtsActive)stopBibleTts();
+  showBibleReadState();
+}
+
+function showBibleReadState(){
+  /* The read buttons stay in the page; a body class hides them, so a chapter already
+     open follows the switch without being redrawn. */
+  var btnBibleRead=document.getElementById('btnBibleRead');
+  document.body.classList.toggle('bible-read-off',!bibleReadEnabled);
+  if(!btnBibleRead)return;
+  btnBibleRead.classList.toggle('active',bibleReadEnabled);
+  btnBibleRead.innerHTML=(bibleReadEnabled?'&#128266; ':'&#128264; ')+t('bibleReadAloud');
 }
 
 function speak(text,langHint){
@@ -1170,6 +1192,8 @@ document.getElementById('btnRefGo').textContent=t('bibleGo');
 document.getElementById('bibleSearchInput').placeholder=t('bibleSearchPh');
 document.getElementById('lblSpeak').textContent=t('readAloud');
 if(!speakEnabled){btnSpeak.innerHTML='&#128264; '+t('readAloud')}
+document.getElementById('lblBibleRead').textContent=t('bibleReadAloud');
+showBibleReadState();
 document.getElementById('lblFont').textContent=t('font');
 document.getElementById('lblColor').textContent=t('color');
 document.getElementById('btnBold').textContent=t('bold');
@@ -1826,6 +1850,7 @@ function addVerseSpeakBtn(div,text){
   btn.title=t('readVerse');
   btn.onclick=function(e){
     e.stopPropagation();
+    if(!bibleReadEnabled)return;
     LOG('verseSpeakBtn clicked: "'+text.substring(0,40)+'"');
     if(useServerTts()){speakBibleVerseServer(text)}
     else{speakBibleVerse(text)}
@@ -1838,7 +1863,7 @@ function addReadAllBtn(){
   var btn=document.createElement('button');btn.className='bible-read-all-btn';
   btn.id='btnReadAll';
   btn.textContent=t('readAll');
-  btn.onclick=function(){readAllVerses()};
+  btn.onclick=function(){if(bibleReadEnabled)readAllVerses()};
   bar.appendChild(btn);
   var stopBtn=document.createElement('button');stopBtn.className='bible-stop-btn';
   stopBtn.textContent=t('stop');
