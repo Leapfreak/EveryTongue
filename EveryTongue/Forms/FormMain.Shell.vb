@@ -768,8 +768,7 @@ Partial Class FormMain
             Return
         End If
 
-        Dim localIp = Controllers.ServerController.GetLocalIpAddress()
-        Dim url = $"https://{localIp}:{_serverController.Port + 1}"
+        Dim url = _serverController.PhoneBaseUrl()
 
         If _formQr Is Nothing OrElse _formQr.IsDisposed Then
             _formQr = New FormQrCode(url)

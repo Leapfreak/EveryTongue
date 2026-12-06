@@ -64,7 +64,11 @@ Namespace Controllers
         Public Sub StartServer(Optional configureSubtitleSvc As Action(Of Services.Interfaces.ISubtitleService) = Nothing)
             Dim port = _config.SubtitleServerPort
             _serverPort = port
-            If _config.AllowFirewall Then EnsureFirewallRule(port)
+            If _config.AllowFirewall Then
+                Dim fwPorts As New List(Of Integer) From {port, port + 1}
+                If _config.HttpsStandardPort Then fwPorts.Add(443)
+                EnsureFirewallRule(fwPorts)
+            End If
 
             Try
                 AppLogger.Log(LogEvents.SERVER_STARTING, "StartServer: creating KestrelHost...")
@@ -76,6 +80,10 @@ Namespace Controllers
                 Dim kestrelOptions As New ServerOptions() With {
                     .HttpPort = port,
                     .AllowRemote = _config.AllowFirewall,
+                    .HttpsCertificatePath = AppConfig.ResolvePath(If(_config.HttpsCertificatePath, "")),
+                    .HttpsCertificateKeyPath = AppConfig.ResolvePath(If(_config.HttpsCertificateKeyPath, "")),
+                    .HttpsCertificatePassword = If(_config.HttpsCertificatePassword, ""),
+                    .HttpsStandardPort = _config.HttpsStandardPort,
                     .BgColor = _config.SubtitleBgColor,
                     .FgColor = _config.SubtitleFgColor,
                     .AdminPin = If(_config.AdminPin, ""),
@@ -169,9 +177,12 @@ Namespace Controllers
                         $"[Server] Phones should open: https://<host-machine-ip>:<port mapped to {port + 1}>",
                         $"[Server] Phones should open: https://{pub}"))
                 Else
-                    _log($"[Server] Phones should open: https://{GetLocalIpAddress()}:{port + 1}")
+                    _log($"[Server] Phones should open: {PhoneBaseUrl()}")
                 End If
-                _log("[Server] (Accept the certificate warning on first visit)")
+                _active = Me
+                If _kestrelHost.CustomCertificate Is Nothing Then
+                    _log("[Server] (Accept the certificate warning on first visit)")
+                End If
                 _updateShellStatus()
             Catch ex As Exception
                 AppLogger.Log(LogEvents.SERVER_ERROR, $"StartServer FAILED: {ex.GetType().Name}: {ex.Message}")
@@ -188,6 +199,7 @@ Namespace Controllers
             Try : _kestrelHost?.Dispose() : Catch : End Try
             _kestrelHost = Nothing
             _serverPort = 0
+            If _active Is Me Then _active = Nothing
             _log("[Server] Server stopped.")
             _updateShellStatus()
         End Sub
@@ -323,7 +335,7 @@ Namespace Controllers
 
         Public Sub CopyPhoneUrl()
             If _kestrelHost IsNot Nothing AndAlso _kestrelHost.IsRunning Then
-                Dim url = $"https://{GetLocalIpAddress()}:{_serverPort + 1}"
+                Dim url = PhoneBaseUrl()
                 If ClipboardSetter IsNot Nothing Then
                     ClipboardSetter.Invoke(url)
                     _log("[Server] URL copied to clipboard.")
@@ -389,6 +401,42 @@ Namespace Controllers
             End If
         End Sub
 
+        ''' <summary>The running server, for the shared phone-address lookup below.</summary>
+        Private Shared _active As ServerController
+
+        ''' <summary>Host name phones should use: PublicHostName, else the first host
+        ''' name in the custom HTTPS certificate, else the LAN IP. A link with the
+        ''' IP would not match a real certificate and bring the warning back.</summary>
+        Public Function PhoneHost() As String
+            Dim h = If(_config?.PublicHostName, "").Trim()
+            If h.Length = 0 Then h = If(_kestrelHost?.CustomCertificate?.FirstHostName(), "")
+            If h.Length = 0 Then h = GetLocalIpAddress()
+            Return h
+        End Function
+
+        ''' <summary>"host:port" for phones, or just "host" when HTTPS is also served
+        ''' on the standard port 443 (see PhoneHost).</summary>
+        Public Function PhoneAuthority() As String
+            If _kestrelHost IsNot Nothing AndAlso _kestrelHost.ServesStandardHttpsPort Then Return PhoneHost()
+            Return $"{PhoneHost()}:{_serverPort + 1}"
+        End Function
+
+        ''' <summary>"https://host[:port]" for phones.</summary>
+        Public Function PhoneBaseUrl() As String
+            Return "https://" & PhoneAuthority()
+        End Function
+
+        ''' <summary>PhoneHost of the running server, or the LAN IP when none is running.</summary>
+        Friend Shared Function ActivePhoneHost() As String
+            Dim s = _active
+            Return If(s IsNot Nothing, s.PhoneHost(), GetLocalIpAddress())
+        End Function
+
+        ''' <summary>PhoneBaseUrl of the running server, or Nothing when none is running.</summary>
+        Friend Shared Function ActivePhoneBaseUrl() As String
+            Return _active?.PhoneBaseUrl()
+        End Function
+
         Friend Shared Function GetLocalIpAddress() As String
             Try
                 For Each addr In System.Net.Dns.GetHostEntry(System.Net.Dns.GetHostName()).AddressList
@@ -403,39 +451,55 @@ Namespace Controllers
             Return "127.0.0.1"
         End Function
 
-        Private Shared Sub EnsureFirewallRule(port As Integer)
+        ''' <summary>Make sure the inbound firewall rule allows exactly these ports.
+        ''' Reading the rule needs no admin rights; only a missing or different rule
+        ''' asks for elevation (UAC). The old code rewrote the rule on every start
+        ''' through a non-elevated netsh call that could never work ("&amp;" has no
+        ''' shell there), so every start showed a UAC prompt.</summary>
+        ''' <summary>Ports of an ENABLED inbound allow rule with this name, read through
+        ''' the Windows Firewall COM API (no admin rights needed; unlike netsh output
+        ''' it is not translated on Spanish/Catalan Windows). Empty when the rule is
+        ''' missing, disabled or unreadable.</summary>
+        <Runtime.Versioning.SupportedOSPlatform("windows")>
+        Private Shared Function FirewallRulePorts(ruleName As String) As HashSet(Of Integer)
+            Dim result As New HashSet(Of Integer)
+            Try
+                Dim policyType = Type.GetTypeFromProgID("HNetCfg.FwPolicy2")
+                If policyType Is Nothing Then Return result
+                Dim policy = Activator.CreateInstance(policyType)
+                Dim rules = policyType.InvokeMember("Rules", Reflection.BindingFlags.GetProperty, Nothing, policy, Nothing)
+                Dim rule = rules.GetType().InvokeMember("Item", Reflection.BindingFlags.InvokeMethod, Nothing, rules, New Object() {ruleName})
+                Dim ruleType = rule.GetType()
+                Dim get_ = Function(name As String) ruleType.InvokeMember(name, Reflection.BindingFlags.GetProperty, Nothing, rule, Nothing)
+                ' Direction 1 = inbound, Action 1 = allow
+                If Not CBool(get_("Enabled")) OrElse CInt(get_("Direction")) <> 1 OrElse CInt(get_("Action")) <> 1 Then Return result
+                For Each part In CStr(get_("LocalPorts")).Split(","c)
+                    Dim range = part.Trim().Split("-"c)
+                    Dim lo, hi As Integer
+                    If Not Integer.TryParse(range(0), lo) Then Continue For
+                    If range.Length < 2 OrElse Not Integer.TryParse(range(1), hi) Then hi = lo
+                    For n = lo To hi : result.Add(n) : Next
+                Next
+            Catch ex As Exception
+                ' Rule not found throws here too - that just means "create it".
+                AppLogger.Log(LogEvents.SERVER_ERROR, $"Firewall rule '{ruleName}' not readable ({ex.GetBaseException().Message}) - will (re)create it")
+            End Try
+            Return result
+        End Function
+
+        Private Shared Sub EnsureFirewallRule(ports As IEnumerable(Of Integer))
             ' netsh is Windows-only. Headless Linux/macOS/Docker hosts manage their own
             ' firewall (container port mapping / ufw) — silently skip.
             If Not OperatingSystem.IsWindows() Then Return
             Const ruleName As String = "EveryTongue Subtitle Server"
-            Dim httpsPort = port + 1
+            Dim wanted = ports.Distinct().OrderBy(Function(p) p).ToList()
+            Dim portList = String.Join(",", wanted)
 
-            Dim cmd = $"advfirewall firewall delete rule name=""{ruleName}"" & " &
-                      $"netsh advfirewall firewall add rule name=""{ruleName}"" dir=in action=allow protocol=TCP localport={port},{httpsPort}"
-
-            Try
-                Dim psi As New ProcessStartInfo() With {
-                    .FileName = "netsh",
-                    .Arguments = cmd,
-                    .UseShellExecute = False,
-                    .CreateNoWindow = True,
-                    .RedirectStandardOutput = True,
-                    .RedirectStandardError = True
-                }
-                Dim p = Process.Start(psi)
-                ' Drain both pipes before WaitForExit to prevent pipe buffer deadlock
-                Dim stderrTask = p.StandardError.ReadToEndAsync()
-                p.StandardOutput.ReadToEnd()
-                stderrTask.Wait()
-                p.WaitForExit(5000)
-                If p.ExitCode = 0 Then Return
-            Catch ex As Exception
-                AppLogger.Log(LogEvents.SERVER_ERROR, $"EnsureFirewallRule (netsh direct): {ex.Message}")
-            End Try
+            If FirewallRulePorts(ruleName).SetEquals(wanted) Then Return
 
             Try
                 Dim fullCmd = $"/c netsh advfirewall firewall delete rule name=""{ruleName}"" & " &
-                              $"netsh advfirewall firewall add rule name=""{ruleName}"" dir=in action=allow protocol=TCP localport={port},{httpsPort}"
+                              $"netsh advfirewall firewall add rule name=""{ruleName}"" dir=in action=allow protocol=TCP localport={portList}"
                 Dim psi As New ProcessStartInfo() With {
                     .FileName = "cmd.exe",
                     .Arguments = fullCmd,

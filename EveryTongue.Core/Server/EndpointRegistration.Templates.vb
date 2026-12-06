@@ -55,6 +55,25 @@ Namespace Server
                     Return Results.Json(New With {.active = True, .roomId = room.Id, .name = room.Name})
                 End Function)
 
+            ' ── "Whatever is on now" join link (intranet button) ──────────────
+            ' /join → the newest PUBLIC CONFERENCE room, whichever template it came
+            ' from; none running → the same waiting page as ?join={templateId},
+            ' which auto-joins when the host starts. Open by design (like the
+            ' template pointer): it is the link a church puts on its intranet
+            ' page. Private rooms and conversation/work rooms are never exposed.
+            app.MapGet("/api/rooms/current",
+                Function(context As HttpContext) As IResult
+                    Dim mgr = context.RequestServices.GetRequiredService(Of RoomManager)()
+                    Dim room = mgr.GetAllRooms().
+                        Where(Function(r) r.Type = RoomType.Conference AndAlso r.Visibility = RoomVisibility.Public).
+                        OrderByDescending(Function(r) r.CreatedAt).
+                        FirstOrDefault()
+                    If room Is Nothing Then Return Results.Json(New With {.active = False})
+                    Return Results.Json(New With {.active = True, .roomId = room.Id, .name = room.Name})
+                End Function)
+
+            app.MapGet("/join", Function() Results.Redirect("/index.html?join=current"))
+
             app.MapGet("/api/templates/{id}/qr",
                 Function(id As String, context As HttpContext) As IResult
                     Dim store = context.RequestServices.GetRequiredService(Of TemplateStore)()

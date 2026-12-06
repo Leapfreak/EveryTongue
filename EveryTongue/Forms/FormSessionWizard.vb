@@ -305,9 +305,15 @@ Public Class FormSessionWizard
         Dim fontText = $"{If(cboWizFont.SelectedItem, "Segoe UI")} {nudWizFontSize.Value}pt"
         If chkWizBold.Checked Then fontText &= $" {lp.GetString("Opt_Bold")}"
 
-        Dim ip = GetLocalIp()
-        Dim port = _config.SubtitleServerPort
-        Dim url = $"https://{ip}:{port + 1}"
+        ' Same address phones get everywhere else (custom certificate name /
+        ' PublicHostName, no port when 443 is served); built from the settings
+        ' when the server isn't running yet.
+        Dim url = Controllers.ServerController.ActivePhoneBaseUrl()
+        If url Is Nothing Then
+            Dim host = If(String.IsNullOrWhiteSpace(_config.PublicHostName),
+                          Controllers.ServerController.ActivePhoneHost(), _config.PublicHostName.Trim())
+            url = If(_config.HttpsStandardPort, $"https://{host}", $"https://{host}:{_config.SubtitleServerPort + 1}")
+        End If
 
         lblSummary.Text =
             String.Format(lp.GetString("SW_SummaryAudio"), deviceText) & vbCrLf & vbCrLf &

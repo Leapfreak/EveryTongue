@@ -191,6 +191,20 @@ Partial Class FormOptions
         Me.lblTemplatesHeader = New System.Windows.Forms.Label()
         Me.lblTemplatesSep = New System.Windows.Forms.Label()
         Me.btnManageTemplates = New System.Windows.Forms.Button()
+        Me.lblCertHeader = New System.Windows.Forms.Label()
+        Me.lblCertSep = New System.Windows.Forms.Label()
+        Me.lblCertFile = New System.Windows.Forms.Label()
+        Me.txtCertFile = New System.Windows.Forms.TextBox()
+        Me.btnBrowseCertFile = New System.Windows.Forms.Button()
+        Me.lblCertKeyFile = New System.Windows.Forms.Label()
+        Me.txtCertKeyFile = New System.Windows.Forms.TextBox()
+        Me.btnBrowseCertKeyFile = New System.Windows.Forms.Button()
+        Me.lblCertPassword = New System.Windows.Forms.Label()
+        Me.txtCertPassword = New System.Windows.Forms.TextBox()
+        Me.lblPublicHost = New System.Windows.Forms.Label()
+        Me.txtPublicHost = New System.Windows.Forms.TextBox()
+        Me.lblCertHint = New System.Windows.Forms.Label()
+        Me.chkHttpsStandardPort = New System.Windows.Forms.CheckBox()
         ' ── Speech-to-Text / Display pages ──
         Me.pnlStt = New System.Windows.Forms.Panel()
         Me.pnlDisplay = New System.Windows.Forms.Panel()
@@ -1196,6 +1210,20 @@ Partial Class FormOptions
         ' pnlServer
         '
         Me.pnlServer.AutoScroll = True
+        Me.pnlServer.Controls.Add(Me.lblCertHint)
+        Me.pnlServer.Controls.Add(Me.chkHttpsStandardPort)
+        Me.pnlServer.Controls.Add(Me.txtPublicHost)
+        Me.pnlServer.Controls.Add(Me.lblPublicHost)
+        Me.pnlServer.Controls.Add(Me.txtCertPassword)
+        Me.pnlServer.Controls.Add(Me.lblCertPassword)
+        Me.pnlServer.Controls.Add(Me.btnBrowseCertKeyFile)
+        Me.pnlServer.Controls.Add(Me.txtCertKeyFile)
+        Me.pnlServer.Controls.Add(Me.lblCertKeyFile)
+        Me.pnlServer.Controls.Add(Me.btnBrowseCertFile)
+        Me.pnlServer.Controls.Add(Me.txtCertFile)
+        Me.pnlServer.Controls.Add(Me.lblCertFile)
+        Me.pnlServer.Controls.Add(Me.lblCertSep)
+        Me.pnlServer.Controls.Add(Me.lblCertHeader)
         Me.pnlServer.Controls.Add(Me.btnManageTemplates)
         Me.pnlServer.Controls.Add(Me.lblTemplatesSep)
         Me.pnlServer.Controls.Add(Me.lblTemplatesHeader)
@@ -1578,6 +1606,134 @@ Partial Class FormOptions
         Me.btnManageTemplates.TabIndex = 24
         Me.btnManageTemplates.Text = "Manage Templates..."
         Me.btnManageTemplates.UseVisualStyleBackColor = True
+        '
+        ' lblCertHeader
+        '
+        Me.lblCertHeader.AutoSize = True
+        Me.lblCertHeader.Font = New System.Drawing.Font("Segoe UI", 11.0!, System.Drawing.FontStyle.Bold)
+        Me.lblCertHeader.Location = New System.Drawing.Point(8, 284)
+        Me.lblCertHeader.Name = "lblCertHeader"
+        Me.lblCertHeader.Size = New System.Drawing.Size(140, 20)
+        Me.lblCertHeader.TabIndex = 25
+        Me.lblCertHeader.Text = "HTTPS certificate"
+        '
+        ' lblCertSep
+        '
+        Me.lblCertSep.BorderStyle = System.Windows.Forms.BorderStyle.Fixed3D
+        Me.lblCertSep.Location = New System.Drawing.Point(8, 308)
+        Me.lblCertSep.Name = "lblCertSep"
+        Me.lblCertSep.Size = New System.Drawing.Size(540, 2)
+        Me.lblCertSep.TabIndex = 26
+        '
+        ' lblCertFile
+        '
+        Me.lblCertFile.AutoSize = True
+        Me.lblCertFile.Location = New System.Drawing.Point(12, 318)
+        Me.lblCertFile.Name = "lblCertFile"
+        Me.lblCertFile.Size = New System.Drawing.Size(200, 15)
+        Me.lblCertFile.TabIndex = 27
+        Me.lblCertFile.Text = "Certificate file (.pem, .crt or .pfx):"
+        '
+        ' txtCertFile
+        '
+        Me.txtCertFile.Anchor = CType(((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Left) _
+            Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
+        Me.txtCertFile.Location = New System.Drawing.Point(12, 336)
+        Me.txtCertFile.Name = "txtCertFile"
+        Me.txtCertFile.Size = New System.Drawing.Size(494, 23)
+        Me.txtCertFile.TabIndex = 28
+        '
+        ' btnBrowseCertFile
+        '
+        Me.btnBrowseCertFile.Anchor = CType((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
+        Me.btnBrowseCertFile.Location = New System.Drawing.Point(512, 335)
+        Me.btnBrowseCertFile.Name = "btnBrowseCertFile"
+        Me.btnBrowseCertFile.Size = New System.Drawing.Size(36, 25)
+        Me.btnBrowseCertFile.TabIndex = 29
+        Me.btnBrowseCertFile.Text = "..."
+        Me.btnBrowseCertFile.UseVisualStyleBackColor = True
+        '
+        ' lblCertKeyFile
+        '
+        Me.lblCertKeyFile.AutoSize = True
+        Me.lblCertKeyFile.Location = New System.Drawing.Point(12, 368)
+        Me.lblCertKeyFile.Name = "lblCertKeyFile"
+        Me.lblCertKeyFile.Size = New System.Drawing.Size(200, 15)
+        Me.lblCertKeyFile.TabIndex = 30
+        Me.lblCertKeyFile.Text = "Private key file (.pem only):"
+        '
+        ' txtCertKeyFile
+        '
+        Me.txtCertKeyFile.Anchor = CType(((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Left) _
+            Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
+        Me.txtCertKeyFile.Location = New System.Drawing.Point(12, 386)
+        Me.txtCertKeyFile.Name = "txtCertKeyFile"
+        Me.txtCertKeyFile.Size = New System.Drawing.Size(494, 23)
+        Me.txtCertKeyFile.TabIndex = 31
+        '
+        ' btnBrowseCertKeyFile
+        '
+        Me.btnBrowseCertKeyFile.Anchor = CType((System.Windows.Forms.AnchorStyles.Top Or System.Windows.Forms.AnchorStyles.Right), System.Windows.Forms.AnchorStyles)
+        Me.btnBrowseCertKeyFile.Location = New System.Drawing.Point(512, 385)
+        Me.btnBrowseCertKeyFile.Name = "btnBrowseCertKeyFile"
+        Me.btnBrowseCertKeyFile.Size = New System.Drawing.Size(36, 25)
+        Me.btnBrowseCertKeyFile.TabIndex = 32
+        Me.btnBrowseCertKeyFile.Text = "..."
+        Me.btnBrowseCertKeyFile.UseVisualStyleBackColor = True
+        '
+        ' lblCertPassword
+        '
+        Me.lblCertPassword.AutoSize = True
+        Me.lblCertPassword.Location = New System.Drawing.Point(12, 418)
+        Me.lblCertPassword.Name = "lblCertPassword"
+        Me.lblCertPassword.Size = New System.Drawing.Size(160, 15)
+        Me.lblCertPassword.TabIndex = 33
+        Me.lblCertPassword.Text = "Password (.pfx only):"
+        '
+        ' txtCertPassword
+        '
+        Me.txtCertPassword.Location = New System.Drawing.Point(12, 436)
+        Me.txtCertPassword.Name = "txtCertPassword"
+        Me.txtCertPassword.Size = New System.Drawing.Size(200, 23)
+        Me.txtCertPassword.TabIndex = 34
+        Me.txtCertPassword.UseSystemPasswordChar = True
+        '
+        ' lblPublicHost
+        '
+        Me.lblPublicHost.AutoSize = True
+        Me.lblPublicHost.Location = New System.Drawing.Point(12, 468)
+        Me.lblPublicHost.Name = "lblPublicHost"
+        Me.lblPublicHost.Size = New System.Drawing.Size(220, 15)
+        Me.lblPublicHost.TabIndex = 35
+        Me.lblPublicHost.Text = "Address for phones (host name):"
+        '
+        ' txtPublicHost
+        '
+        Me.txtPublicHost.Location = New System.Drawing.Point(12, 486)
+        Me.txtPublicHost.Name = "txtPublicHost"
+        Me.txtPublicHost.Size = New System.Drawing.Size(300, 23)
+        Me.txtPublicHost.TabIndex = 36
+        '
+        ' chkHttpsStandardPort
+        '
+        Me.chkHttpsStandardPort.AutoSize = True
+        Me.chkHttpsStandardPort.Location = New System.Drawing.Point(12, 518)
+        Me.chkHttpsStandardPort.Name = "chkHttpsStandardPort"
+        Me.chkHttpsStandardPort.Size = New System.Drawing.Size(400, 19)
+        Me.chkHttpsStandardPort.TabIndex = 37
+        Me.chkHttpsStandardPort.Text = "Also use port 443 (address without a port number)"
+        Me.chkHttpsStandardPort.UseVisualStyleBackColor = True
+        '
+        ' lblCertHint
+        '
+        Me.lblCertHint.AutoSize = True
+        Me.lblCertHint.ForeColor = System.Drawing.SystemColors.GrayText
+        Me.lblCertHint.Location = New System.Drawing.Point(12, 546)
+        Me.lblCertHint.MaximumSize = New System.Drawing.Size(536, 0)
+        Me.lblCertHint.Name = "lblCertHint"
+        Me.lblCertHint.Size = New System.Drawing.Size(536, 45)
+        Me.lblCertHint.TabIndex = 38
+        Me.lblCertHint.Text = "Leave the certificate empty to use the built-in one (browsers show a warning). Changes apply the next time EveryTongue starts."
         '
         ' lblTranslationHeader
         '
@@ -3754,6 +3910,20 @@ Partial Class FormOptions
     Friend WithEvents lblLivePort As System.Windows.Forms.Label
     Friend WithEvents nudLivePort As System.Windows.Forms.NumericUpDown
     Friend WithEvents chkFirewall As System.Windows.Forms.CheckBox
+    Friend WithEvents lblCertHeader As System.Windows.Forms.Label
+    Friend WithEvents lblCertSep As System.Windows.Forms.Label
+    Friend WithEvents lblCertFile As System.Windows.Forms.Label
+    Friend WithEvents txtCertFile As System.Windows.Forms.TextBox
+    Friend WithEvents btnBrowseCertFile As System.Windows.Forms.Button
+    Friend WithEvents lblCertKeyFile As System.Windows.Forms.Label
+    Friend WithEvents txtCertKeyFile As System.Windows.Forms.TextBox
+    Friend WithEvents btnBrowseCertKeyFile As System.Windows.Forms.Button
+    Friend WithEvents lblCertPassword As System.Windows.Forms.Label
+    Friend WithEvents txtCertPassword As System.Windows.Forms.TextBox
+    Friend WithEvents lblPublicHost As System.Windows.Forms.Label
+    Friend WithEvents txtPublicHost As System.Windows.Forms.TextBox
+    Friend WithEvents lblCertHint As System.Windows.Forms.Label
+    Friend WithEvents chkHttpsStandardPort As System.Windows.Forms.CheckBox
     Friend WithEvents lblPin As System.Windows.Forms.Label
     Friend WithEvents txtPin As System.Windows.Forms.TextBox
 

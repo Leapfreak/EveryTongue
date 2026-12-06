@@ -138,7 +138,7 @@ Public Module LiteProgram
         ElseIf inContainer Then
             shown = $"<host-machine-ip>:<mapped {_serverController.Port + 1}>"
         Else
-            shown = $"{Controllers.ServerController.GetLocalIpAddress()}:{_serverController.Port + 1}"
+            shown = _serverController.PhoneAuthority()
         End If
         Console.WriteLine()
         Console.WriteLine($"  Server running.  Phones: https://{shown}")

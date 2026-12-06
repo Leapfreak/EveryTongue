@@ -598,6 +598,32 @@ Namespace Models
 
         Public Property AdminPin As String = "1234"
 
+        ''' <summary>HTTPS certificate for the subtitle server. Empty = the built-in
+        ''' self-signed certificate (browsers warn). Set to a certificate for a real
+        ''' domain name (e.g. from Let's Encrypt) and phones connect without
+        ''' warnings. A .pem/.crt file (certificate + chain) needs
+        ''' HttpsCertificateKeyPath; a .pfx file may need HttpsCertificatePassword.
+        ''' The file is re-read when it changes, so certificate renewals need no
+        ''' restart.</summary>
+        Public Property HttpsCertificatePath As String = ""
+
+        ''' <summary>Private key (.pem) for a .pem/.crt HttpsCertificatePath.</summary>
+        Public Property HttpsCertificateKeyPath As String = ""
+
+        ''' <summary>Password of a .pfx HttpsCertificatePath (empty = none).</summary>
+        Public Property HttpsCertificatePassword As String = ""
+
+        ''' <summary>Host name phones use in links and QR codes (e.g.
+        ''' everytongue.example.org). Empty = the first host name in the custom
+        ''' certificate, or the PC's LAN IP address when there is none.</summary>
+        Public Property PublicHostName As String = ""
+
+        ''' <summary>Also serve HTTPS on the standard port 443, so the phone address
+        ''' needs no port number (https://local.example.org instead of
+        ''' https://local.example.org:5081). The usual HTTPS port keeps working. If
+        ''' another program already uses 443 the server starts without it (logged).</summary>
+        Public Property HttpsStandardPort As Boolean = False
+
         ''' <summary>Lobby tier gate: when set, creating conversation/dictation rooms from the
         ''' web lobby requires this code ("Host tools"). Empty = open creation (legacy behaviour).
         ''' Lower-privilege than AdminPin — safe to hand to volunteers.</summary>

@@ -464,8 +464,7 @@ Public Class FormMain
     ''' <summary>Open the phone web client in the default browser (tray "Open in Browser" + the Web nav button).</summary>
     Friend Sub OpenWebClientInBrowser()
         If _serverController Is Nothing OrElse _serverController.Port = 0 Then Return
-        Dim localIp = Controllers.ServerController.GetLocalIpAddress()
-        Dim url = $"https://{localIp}:{_serverController.Port + 1}"
+        Dim url = _serverController.PhoneBaseUrl()
         Try
             Process.Start(New ProcessStartInfo(url) With {.UseShellExecute = True})
         Catch ex As Exception

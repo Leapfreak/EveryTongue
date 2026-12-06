@@ -1273,8 +1273,11 @@ var rOpts=rateSelect.options;rOpts[0].textContent=t('slow');rOpts[1].textContent
   document.body.appendChild(ov);
   var dots=0;
   setInterval(function(){dots=(dots%4)+1;var d=document.getElementById('joinWaitDots');if(d)d.textContent='\u00B7\u00B7\u00B7\u00B7'.slice(0,dots)},600);
+  /* ?join=current (the /join intranet link) = newest public conference room,
+     whichever template it came from; otherwise one template's room. */
+  var resolveUrl=joinTpl==='current'?'/api/rooms/current':'/api/templates/'+encodeURIComponent(joinTpl)+'/active-room';
   function poll(){
-    fetch('/api/templates/'+encodeURIComponent(joinTpl)+'/active-room').then(function(r){return r.json()}).then(function(res){
+    fetch(resolveUrl).then(function(r){return r.json()}).then(function(res){
       if(res.error){document.getElementById('joinWaitMsg').textContent=t('joinUnknown');return}
       if(res.active){location.replace('/index.html?room='+encodeURIComponent(res.roomId));return}
       setTimeout(poll,5000);

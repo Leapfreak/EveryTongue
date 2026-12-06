@@ -101,7 +101,8 @@ Namespace Server
             Dim isLoopback = name.Equals("localhost", StringComparison.OrdinalIgnoreCase) OrElse
                              name = "127.0.0.1" OrElse name = "::1" OrElse name = "[::1]"
             If isLoopback AndAlso Not IO.File.Exists("/.dockerenv") Then
-                Dim ip = Controllers.ServerController.GetLocalIpAddress()
+                ' The host name phones use (custom certificate / PublicHostName), else the LAN IP.
+                Dim ip = Controllers.ServerController.ActivePhoneHost()
                 Return If(reqHost.Port.HasValue, $"{ip}:{reqHost.Port.Value}", ip)
             End If
             Return reqHost.ToString()

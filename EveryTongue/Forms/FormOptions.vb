@@ -194,6 +194,13 @@ Public Class FormOptions
         chkBold.Text = langPack.GetString("Opt_Bold")
         lblTemplatesHeader.Text = langPack.GetString("Tmpl_Title")
         btnManageTemplates.Text = langPack.GetString("Tmpl_Title") & "..."
+        lblCertHeader.Text = langPack.GetString("Opt_CertHeader")
+        lblCertFile.Text = langPack.GetString("Opt_CertFile")
+        lblCertKeyFile.Text = langPack.GetString("Opt_CertKeyFile")
+        lblCertPassword.Text = langPack.GetString("Opt_CertPassword")
+        lblPublicHost.Text = langPack.GetString("Opt_PublicHost")
+        lblCertHint.Text = langPack.GetString("Opt_CertHint")
+        chkHttpsStandardPort.Text = langPack.GetString("Opt_HttpsStandardPort")
 
         ' Translation panel
         lblTranslationHeader.Text = langPack.GetString("Opt_TranslationHeader")
@@ -349,6 +356,8 @@ Public Class FormOptions
         AddHandler btnBrowseModel.Click, Sub(s, e) BrowseFile(txtModel)
         AddHandler btnBrowseModelAudio.Click, Sub(s, e) BrowseFile(txtModelAudio)
         AddHandler btnBrowseGlossary.Click, Sub(s, e) BrowseFile(txtGlossary)
+        AddHandler btnBrowseCertFile.Click, Sub(s, e) BrowseFile(txtCertFile)
+        AddHandler btnBrowseCertKeyFile.Click, Sub(s, e) BrowseFile(txtCertKeyFile)
 
         ' Hardware re-scan
         AddHandler btnHwRescan.Click, Sub(s, e) RunHardwareScan()
@@ -448,6 +457,11 @@ Public Class FormOptions
         nudLivePort.Value = _config.LiveServerPort
         chkFirewall.Checked = _config.AllowFirewall
         txtPin.Text = _config.AdminPin
+        txtCertFile.Text = If(_config.HttpsCertificatePath, "")
+        txtCertKeyFile.Text = If(_config.HttpsCertificateKeyPath, "")
+        txtCertPassword.Text = If(_config.HttpsCertificatePassword, "")
+        txtPublicHost.Text = If(_config.PublicHostName, "")
+        chkHttpsStandardPort.Checked = _config.HttpsStandardPort
 
         btnBgColor.BackColor = Drawing.ColorTranslator.FromHtml(If(_config.SubtitleBgColor, "#000000"))
         btnFgColor.BackColor = Drawing.ColorTranslator.FromHtml(If(_config.SubtitleFgColor, "#FFFFFF"))
@@ -626,6 +640,11 @@ Public Class FormOptions
         _config.LiveServerPort = CInt(nudLivePort.Value)
         _config.AllowFirewall = chkFirewall.Checked
         _config.AdminPin = txtPin.Text.Trim()
+        _config.HttpsCertificatePath = txtCertFile.Text.Trim()
+        _config.HttpsCertificateKeyPath = txtCertKeyFile.Text.Trim()
+        _config.HttpsCertificatePassword = txtCertPassword.Text
+        _config.PublicHostName = txtPublicHost.Text.Trim()
+        _config.HttpsStandardPort = chkHttpsStandardPort.Checked
         _config.SubtitleBgColor = Drawing.ColorTranslator.ToHtml(btnBgColor.BackColor)
         _config.SubtitleFgColor = Drawing.ColorTranslator.ToHtml(btnFgColor.BackColor)
         _config.SubtitleFontFamily = If(cboFont.SelectedItem?.ToString(), "Segoe UI")

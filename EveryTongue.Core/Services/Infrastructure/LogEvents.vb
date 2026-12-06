@@ -39,6 +39,8 @@ Namespace Services.Infrastructure
         Public Const SERVER_STOPPED As Integer = 1202
         Public Const SERVER_ERROR As Integer = 1203
         Public Const SERVER_ENDPOINT_CALLED As Integer = 1204
+        Public Const SERVER_CERT_LOADED As Integer = 1205
+        Public Const SERVER_CERT_ERROR As Integer = 1206
 
         ' ── Pipeline (2000–2099) ──
         Public Const PIPELINE_SIDECAR_STARTING As Integer = 2000
@@ -245,6 +247,8 @@ Namespace Services.Infrastructure
             R(SERVER_STOPPED, LogCategory.Server, LogSeverity.Info, "Kestrel web server stopped")
             R(SERVER_ERROR, LogCategory.Server, LogSeverity.[Error], "Kestrel web server error")
             R(SERVER_ENDPOINT_CALLED, LogCategory.Server, LogSeverity.Info, "API endpoint error or slow response")
+            R(SERVER_CERT_LOADED, LogCategory.Server, LogSeverity.Info, "Custom HTTPS certificate loaded or reloaded")
+            R(SERVER_CERT_ERROR, LogCategory.Server, LogSeverity.[Error], "Custom HTTPS certificate could not be loaded")
 
             ' Pipeline
             R(PIPELINE_SIDECAR_STARTING, LogCategory.Pipeline, LogSeverity.Info, "Python sidecar process starting")

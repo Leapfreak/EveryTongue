@@ -10,6 +10,14 @@
         ''' <summary>Whether to bind to all interfaces (True) or localhost only (False).</summary>
         Public Property AllowRemote As Boolean = True
 
+        ''' <summary>Custom HTTPS certificate (see AppConfig.HttpsCertificatePath). Empty = self-signed.</summary>
+        Public Property HttpsCertificatePath As String = ""
+        Public Property HttpsCertificateKeyPath As String = ""
+        Public Property HttpsCertificatePassword As String = ""
+
+        ''' <summary>Also listen for HTTPS on 443 (see AppConfig.HttpsStandardPort).</summary>
+        Public Property HttpsStandardPort As Boolean = False
+
         ''' <summary>Maximum committed lines kept for history replay.</summary>
         Public Property HistoryCap As Integer = 500
 

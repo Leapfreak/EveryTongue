@@ -1,10 +1,12 @@
 Imports System.Net
+Imports System.Net.Security
 Imports System.Security.Cryptography.X509Certificates
 Imports System.Threading
 Imports Microsoft.AspNetCore.Builder
 Imports Microsoft.AspNetCore.Hosting
 Imports Microsoft.AspNetCore.ResponseCompression
 Imports Microsoft.AspNetCore.Server.Kestrel.Core
+Imports Microsoft.AspNetCore.Server.Kestrel.Https
 Imports Microsoft.Extensions.DependencyInjection
 Imports Microsoft.Extensions.Hosting
 Imports Microsoft.Extensions.Logging
@@ -47,6 +49,13 @@ Namespace Server
                 Return _isRunning
             End Get
         End Property
+
+        ''' <summary>The custom HTTPS certificate in use, or Nothing when the
+        ''' built-in self-signed certificate is served.</summary>
+        Public ReadOnly Property CustomCertificate As CustomCertificateProvider
+
+        ''' <summary>True when HTTPS is also served on 443 (address without a port).</summary>
+        Public ReadOnly Property ServesStandardHttpsPort As Boolean
 
         ''' <summary>
         ''' Provides access to the DI container for resolving services from FormMain.
@@ -226,15 +235,57 @@ Namespace Server
                             listenOpts.Protocols = HttpProtocols.Http1AndHttp2
                         End Sub)
 
-                    ' HTTPS with self-signed certificate
-                    Dim cert = certService.GetOrCreateCertificate()
+                    ' HTTPS with the user's certificate (real domain name, no browser
+                    ' warnings) when one is configured and loads; otherwise self-signed.
+                    Dim custom As CustomCertificateProvider = Nothing
+                    If Not String.IsNullOrWhiteSpace(options.HttpsCertificatePath) Then
+                        custom = New CustomCertificateProvider(options.HttpsCertificatePath,
+                                                               options.HttpsCertificateKeyPath,
+                                                               options.HttpsCertificatePassword)
+                        If Not custom.TryLoad() Then custom = Nothing
+                    End If
+                    _CustomCertificate = custom
 
-                    If cert IsNot Nothing Then
-                        kestrelOpts.Listen(bindAddress, options.HttpsPort,
-                            Sub(listenOpts)
-                                listenOpts.Protocols = HttpProtocols.Http1AndHttp2
-                                listenOpts.UseHttps(cert)
-                            End Sub)
+                    Dim cert = certService.GetOrCreateCertificate()
+                    Dim alpn As New List(Of SslApplicationProtocol) From {
+                        SslApplicationProtocol.Http2, SslApplicationProtocol.Http11}
+
+                    ' One HTTPS endpoint (used for the normal HTTPS port and, optionally, 443).
+                    Dim listenHttps =
+                        Sub(httpsPort As Integer)
+                            kestrelOpts.Listen(bindAddress, httpsPort,
+                                Sub(listenOpts)
+                                    listenOpts.Protocols = HttpProtocols.Http1AndHttp2
+                                    If custom IsNot Nothing Then
+                                        ' Per-connection callback so a renewed certificate file is
+                                        ' picked up without a restart; the context carries the chain.
+                                        listenOpts.UseHttps(New TlsHandshakeCallbackOptions() With {
+                                            .OnConnection = Function(ctx) New ValueTask(Of SslServerAuthenticationOptions)(
+                                                New SslServerAuthenticationOptions() With {
+                                                    .ServerCertificateContext = custom.CurrentContext(),
+                                                    .ApplicationProtocols = alpn
+                                                })
+                                        })
+                                    Else
+                                        listenOpts.UseHttps(cert)
+                                    End If
+                                End Sub)
+                        End Sub
+
+                    If custom IsNot Nothing OrElse cert IsNot Nothing Then
+                        listenHttps(options.HttpsPort)
+                        ' Standard port: only when free - a busy 443 (IIS, another web
+                        ' server) must not stop the whole server from starting.
+                        _ServesStandardHttpsPort = False
+                        If options.HttpsStandardPort AndAlso options.HttpsPort <> 443 Then
+                            If PortIsFree(bindAddress, 443) Then
+                                listenHttps(443)
+                                _ServesStandardHttpsPort = True
+                            Else
+                                AppLogger.Log(LogEvents.SERVER_ERROR,
+                                    $"HTTPS on port 443 not started: another program is using it. The address with :{options.HttpsPort} still works.")
+                            End If
+                        End If
                     End If
 
                     ' Limits
@@ -247,6 +298,18 @@ Namespace Server
             ' Suppress the default Kestrel startup URLs
             builder.WebHost.UseUrls()
         End Sub
+
+        Private Shared Function PortIsFree(address As IPAddress, port As Integer) As Boolean
+            Try
+                Dim probe As New Sockets.TcpListener(address, port)
+                probe.Start()
+                probe.Stop()
+                Return True
+            Catch ex As Sockets.SocketException
+                ' In use (or not allowed): the caller logs the outcome for the port.
+                Return False
+            End Try
+        End Function
 
         Private Sub ConfigureLogging(builder As WebApplicationBuilder,
                                       logCallback As Action(Of String))
@@ -345,11 +408,15 @@ Namespace Server
                 .KeepAliveInterval = TimeSpan.FromSeconds(30)
             })
 
-            ' 5. Lobby redirect — phones hitting / without ?room= or ?preview go to lobby
+            ' 5. Lobby redirect — phones hitting / without ?room= or ?preview go to lobby.
+            '    ?join= (permanent template QR, /join intranet link) must pass: it was
+            '    added in 2.8.0 without an exception here, so every printed template QR
+            '    landed on the lobby instead of the waiting/auto-join page.
             app.Use(Function(ctx, [next])
                         Dim path = ctx.Request.Path.Value
                         If (path = "/" OrElse String.Equals(path, "/index.html", StringComparison.OrdinalIgnoreCase)) AndAlso
                            Not ctx.Request.Query.ContainsKey("room") AndAlso
+                           Not ctx.Request.Query.ContainsKey("join") AndAlso
                            Not ctx.Request.Query.ContainsKey("preview") AndAlso
                            Not ctx.Request.Query.ContainsKey("bibleLang") Then
                             ctx.Response.Redirect("/lobby.html", False)
