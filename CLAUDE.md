@@ -1,11 +1,13 @@
 # EveryTongue — Project Rules for Claude
 
 ## Build & Publish
-- **Publish command**: `dotnet publish EveryTongue/EveryTongue.vbproj -c Release -r win-x64 --self-contained false`
+- **Publish command**: `dotnet publish "D:\Src\EveryTongue\EveryTongue\EveryTongue.vbproj" -c Release -r win-x64 --self-contained false -v m`
+  - Always the full literal path, never `Set-Location`/`cd` + a relative path: the permission check cannot resolve a relative path after a directory change and pops up a prompt (29 Nov 2026). `-v m` shows the audit results.
+  - The audit step finds `node.exe` itself and runs it by full path, so it also runs inside the Claude Code sandbox (where `cmd` cannot search the PATH). Without Node it warns "Audit suite NOT run".
 - **Publish output**: `EveryTongue\bin\Publish\` (set in vbproj via `<PublishDir>`)
 - **NEVER use `-o` flag** — the user runs the EXE from `bin\Publish\`
 - Must close EveryTongue.exe before publishing (DLL lock)
-- Clean if stale: `dotnet clean EveryTongue/EveryTongue.vbproj -c Release`
+- Clean if stale: `dotnet clean "D:\Src\EveryTongue\EveryTongue\EveryTongue.vbproj" -c Release`
 - **Always publish after code changes** — after making changes, automatically run the publish command so the user can test immediately. Do not wait to be asked.
 
 ## Architecture — Read Before Changing
@@ -79,7 +81,7 @@
   - **ENFORCED MECHANICALLY** via the audit suite (see "Audit suite" section below). When editing locale JSON by script, insert lines next to a related anchor key — never parse/re-serialize the whole file (it destroys the grouped ordering).
 
 ## Audit suite — recurring rules made mechanical (tools/audit-*.js)
-- **Every publish automatically runs the exact tier**: `node tools/audit-suite.js --publish` (warn-only so publish never breaks, but **any warning printed is a must-fix before committing**). Full suite incl. heuristics, run on demand / before releases: `node tools/audit-suite.js`.
+- **Every publish automatically runs the exact tier**: `node "D:\Src\EveryTongue\tools\audit-suite.js" --publish` (warn-only so publish never breaks, but **any warning printed is a must-fix before committing**). Full suite incl. heuristics, run on demand / before releases: `node "D:\Src\EveryTongue\tools\audit-suite.js"`. (Full paths: see the publish command note.)
 - Exact tier (zero false positives): `audit-hardcoded-strings` (English literals bypassing LanguagePackService; allowlist `tools/hardcoded-strings.allow.json`, every entry needs a written reason), `audit-locale-parity` (locale files in sync + every `GetString`/`LabelKey` key exists in en.json), `audit-es5-appjs` (app.js stays ES5), `audit-api-footgun` (`Async Function ... As Task(Of IResult)` silent-200 gotcha), `audit-code-bans` (`Debug.WriteLine`, `List(Of Object)`).
 - Heuristic tier (findings = suspects for human review): `audit-language-lists` (inline language-code collections outside the canonical table/registry), `audit-pipe-drain` (pipe redirect + WaitForExit without reading both pipes), `audit-dead-code` (unreferenced Private members, partial-class-aware + LogEvents IDs never logged), `audit-clones` (12-line copy-paste blocks — extract-shared-rule candidates).
 - Report tier (never pass/fail — the output IS the product): `audit-capability-matrix` (engines × capabilities table derived from code markers; an empty cell is a question — does the capability apply, and if yes why is it missing? This is how "SaT/tuning existed for Speechmatics but not whisper" stays visible. When adding a capability to ANY engine, add a column).

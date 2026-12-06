@@ -68,9 +68,24 @@
        recurring-problem rules made MECHANICAL — added 2026-07-29 after
        repeated hand-enforcement failures. Warn-only so a machine without
        node still publishes; treat any warning as a must-fix.
-       Full suite incl. heuristics: node tools/audit-suite.js -->
+       Full suite incl. heuristics: node tools/audit-suite.js
+       node.exe is found here, from the PATH folders, and started by its full
+       path (2026-11-29): a plain "node" makes cmd.exe search the PATH itself,
+       which fails where folder reads outside the project are blocked (the
+       Claude Code sandbox) - exit 9009, audit silently skipped. Override with
+       -p:NodeExe=<full path to node.exe>. -->
   <Target Name="AuditSuite" AfterTargets="Publish">
-    <Exec Command="node &quot;$(MSBuildProjectDirectory)\..\tools\audit-suite.js&quot; --publish" ContinueOnError="true" />
+    <ItemGroup>
+      <_AuditPathDir Include="$(PATH)" />
+      <_AuditNodeCandidate Include="@(_AuditPathDir->'%(Identity)\node.exe')" />
+      <_AuditNodeFound Include="@(_AuditNodeCandidate)" Condition="Exists('%(Identity)')" />
+    </ItemGroup>
+    <PropertyGroup>
+      <!-- batching over the found items: the first match wins -->
+      <NodeExe Condition="'$(NodeExe)' == ''">%(_AuditNodeFound.Identity)</NodeExe>
+    </PropertyGroup>
+    <Warning Condition="'$(NodeExe)' == ''" Text="Audit suite NOT run: node.exe was not found on the PATH. Install Node.js, or pass -p:NodeExe=&lt;full path to node.exe&gt;." />
+    <Exec Condition="'$(NodeExe)' != ''" Command="&quot;$(NodeExe)&quot; &quot;$(MSBuildProjectDirectory)\..\tools\audit-suite.js&quot; --publish" ContinueOnError="true" StandardOutputImportance="high" />
   </Target>
 
   <!-- Generate checksums.json after publish for file integrity verification -->

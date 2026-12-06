@@ -76,9 +76,19 @@ Namespace Models
                     End Select
                 End Function
 
-            ' Migrate old whisper\ subdirectory path to flat (Download Manager puts whisper-cli.exe at root)
+            ' Tool paths saved as absolute paths break when the install folder moves
+            ' (C:\Src -> D:\Src, 29 Nov 2026: Subtitle Edit, Whisper CLI and the models
+            ' all showed as missing). Re-find them under the app folder first.
+            RelocateMovedPaths(cfg, AppDomain.CurrentDomain.BaseDirectory)
+
+            ' Migrate old whisper\ subdirectory path to flat (Download Manager puts whisper-cli.exe at root),
+            ' but only when that is where the exe really is: an install that still has the legacy
+            ' whisper\ layout keeps its path, or every check and run would look at a file that isn't there.
             If cfg.PathWhisper IsNot Nothing AndAlso cfg.PathWhisper.EndsWith("\whisper\whisper-cli.exe") Then
-                cfg.PathWhisper = cfg.PathWhisper.Replace("\whisper\whisper-cli.exe", "\whisper-cli.exe")
+                Dim flat = cfg.PathWhisper.Replace("\whisper\whisper-cli.exe", "\whisper-cli.exe")
+                If File.Exists(AppConfig.ResolvePath(flat)) OrElse Not File.Exists(AppConfig.ResolvePath(cfg.PathWhisper)) Then
+                    cfg.PathWhisper = flat
+                End If
             End If
 
             ' One-time migration: legacy single Google STT key (pre-1.8.x) → per-engine SttApiKeys.
@@ -116,6 +126,51 @@ Namespace Models
             ' Migrate conference templates' embedded engine knobs into the STT template library (idempotent)
             Services.Config.ConferenceTemplateMigration.Migrate(cfg)
         End Sub
+
+        ''' <summary>Every String setting named Path* / *Path / *Directory that holds an absolute
+        ''' path which no longer exists is re-found under <paramref name="baseDir"/>: the longest
+        ''' tail of the old path (folder names from the end) that exists below baseDir wins, and is
+        ''' stored as a relative ".\tail" path, which <see cref="AppConfig.ResolvePath"/> resolves
+        ''' against the app folder - so the install can move again without breaking. A path whose
+        ''' target still exists, a relative path, or one with no match under baseDir is left alone
+        ''' (e.g. a model kept in a folder outside the app).</summary>
+        Friend Shared Sub RelocateMovedPaths(cfg As AppConfig, baseDir As String)
+            For Each prop In GetType(AppConfig).GetProperties()
+                If prop.PropertyType IsNot GetType(String) OrElse Not prop.CanRead OrElse Not prop.CanWrite Then Continue For
+                If prop.GetIndexParameters().Length > 0 OrElse Not IsPathSetting(prop.Name) Then Continue For
+                Dim oldValue = TryCast(prop.GetValue(cfg), String)
+                Dim newValue = RelocatedPath(oldValue, baseDir)
+                If newValue IsNot Nothing Then
+                    prop.SetValue(cfg, newValue)
+                    AppLogger.Log(LogEvents.CONFIG_MIGRATED, $"{prop.Name}: '{oldValue}' no longer exists - re-found in the app folder as '{newValue}'")
+                End If
+            Next
+        End Sub
+
+        Private Shared Function IsPathSetting(name As String) As Boolean
+            Return name.StartsWith("Path", StringComparison.Ordinal) OrElse
+                   name.EndsWith("Path", StringComparison.Ordinal) OrElse
+                   name.EndsWith("Directory", StringComparison.Ordinal)
+        End Function
+
+        ''' <summary>The relative ".\tail" replacement for a moved absolute path, or Nothing when
+        ''' nothing needs to change. Public for tools\PathRelocationTest.</summary>
+        Public Shared Function RelocatedPath(value As String, baseDir As String) As String
+            If String.IsNullOrWhiteSpace(value) OrElse Not Path.IsPathRooted(value) Then Return Nothing
+            If File.Exists(value) OrElse Directory.Exists(value) Then Return Nothing
+            Dim parts = value.Split({Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar}, StringSplitOptions.RemoveEmptyEntries)
+            Dim baseTrimmed = baseDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            ' parts(0) is the drive or share root; try the longest tail first
+            For start = 1 To parts.Length - 1
+                Dim tail = String.Join(Path.DirectorySeparatorChar, parts, start, parts.Length - start)
+                ' the old app folder itself (e.g. PathOutputRoot): at least two trailing folder names match
+                If parts.Length - start >= 2 AndAlso
+                   baseTrimmed.EndsWith(Path.DirectorySeparatorChar & tail, StringComparison.OrdinalIgnoreCase) Then Return "."
+                Dim candidate = Path.Combine(baseDir, tail)
+                If File.Exists(candidate) OrElse Directory.Exists(candidate) Then Return ".\" & tail
+            Next
+            Return Nothing
+        End Function
 
         Private Shared ReadOnly _saveLock As New Object()
 

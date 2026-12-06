@@ -669,7 +669,7 @@ del ""%~f0""
                     dlg.SelectTab("tabLangPacks")
                     dlg.ShowDialog(Me)
                     If dlg.PathsUpdated Then
-                        UpdateConfigPaths(AppDomain.CurrentDomain.BaseDirectory)
+                        UpdateConfigPaths()
                     End If
                 End Using
             Catch ex As Exception
@@ -695,16 +695,20 @@ del ""%~f0""
         End If
     End Sub
 
-    Private Sub UpdateConfigPaths(toolsDir As String)
-        Dim whisperDir = IO.Path.Combine(toolsDir, "whisper")
-        _config.PathWhisper = IO.Path.Combine(whisperDir, "whisper-cli.exe")
-        _config.PathYtdlp = IO.Path.Combine(toolsDir, "yt-dlp.exe")
-        _config.PathFfmpeg = IO.Path.Combine(toolsDir, "ffmpeg.exe")
-        _config.PathFfprobe = IO.Path.Combine(toolsDir, "ffprobe.exe")
-        _config.PathModel = IO.Path.Combine(toolsDir, "ggml-large-v3.bin")
-        _config.PathModelAudio = IO.Path.Combine(toolsDir, "ggml-large-v3.bin")
-        _config.PathSubtitleEdit = IO.Path.Combine(toolsDir, "SubtitleEdit", "SubtitleEdit.exe")
-        _config.PathOutputRoot = toolsDir
+    ''' <summary>After a Download Manager run: point the tool paths at what it installed in the app
+    ''' folder. Stored RELATIVE (".\...", resolved by AppConfig.ResolvePath against the app folder) -
+    ''' absolute paths broke every tool when the install moved from C:\Src to D:\Src (29 Nov 2026).
+    ''' whisper-cli is flat in the app folder: that is where the Download Manager extracts it (the old
+    ''' whisper\ subfolder value was undone by ConfigManager's migration on every load).</summary>
+    Private Sub UpdateConfigPaths()
+        _config.PathWhisper = ".\whisper-cli.exe"
+        _config.PathYtdlp = ".\yt-dlp.exe"
+        _config.PathFfmpeg = ".\ffmpeg.exe"
+        _config.PathFfprobe = ".\ffprobe.exe"
+        _config.PathModel = ".\ggml-large-v3.bin"
+        _config.PathModelAudio = ".\ggml-large-v3.bin"
+        _config.PathSubtitleEdit = ".\SubtitleEdit\SubtitleEdit.exe"
+        _config.PathOutputRoot = "."
         Models.ConfigManager.Save(_config)
         LoadConfigToUi()
         _transcribeController?.PopulateModelDropdown()
@@ -716,7 +720,7 @@ del ""%~f0""
             Using dlg As New Forms.FormDownloadManager(_config, biblesDir)
                 dlg.ShowDialog(Me)
                 If dlg.PathsUpdated Then
-                    UpdateConfigPaths(AppDomain.CurrentDomain.BaseDirectory)
+                    UpdateConfigPaths()
 
                     ' Rescan Bibles so newly downloaded translations appear immediately
                     Dim bibleSvc = TryCast(_serverController?.KestrelHost?.Services?.GetService(
