@@ -34,7 +34,10 @@ Namespace Pipeline
             args.Add($"-vt {config.VadThreshold:F1}")
 
             ' Output format flags
-            If config.OutputSrt Then args.Add("-osrt")
+            ' SRT is always written: the pipeline detects a finished chunk by its
+            ' .srt and merges the .srt files. With SRT unticked the job waited the
+            ' full chunk timeout for a file whisper never wrote (6 Dec 2026).
+            args.Add("-osrt")
             If config.OutputVtt Then args.Add("-ovtt")
             If config.OutputTxt Then args.Add("-otxt")
             If config.OutputJson Then args.Add("-ojf")

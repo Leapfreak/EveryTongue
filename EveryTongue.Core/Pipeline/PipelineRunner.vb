@@ -136,7 +136,7 @@ Namespace Pipeline
                 srtPaths.Add(chunkPaths(i) & ".srt")
             Next
 
-            Await TranscribeChunksAsync(chunkPaths, srtPaths, outputDir, numChunks)
+            Await TranscribeChunksAsync(chunkPaths, srtPaths, outputDir, numChunks, stepIndex:=6)
 
             ' Step 7: Merge SRTs
             _ct.ThrowIfCancellationRequested()
@@ -331,7 +331,7 @@ Namespace Pipeline
                 srtPaths.Add(chunkPaths(i) & ".srt")
             Next
 
-            Await TranscribeChunksAsync(chunkPaths, srtPaths, outputDir, numChunks)
+            Await TranscribeChunksAsync(chunkPaths, srtPaths, outputDir, numChunks, stepIndex:=4)
 
             ' Step 5: Merge SRTs
             _ct.ThrowIfCancellationRequested()
@@ -454,7 +454,11 @@ Namespace Pipeline
         Private Async Function TranscribeChunksAsync(chunkPaths As List(Of String),
                                                        srtPaths As List(Of String),
                                                        outputDir As String,
-                                                       numChunks As Integer) As Task
+                                                       numChunks As Integer,
+                                                       stepIndex As Integer) As Task
+            ' stepIndex = the caller's "Transcribing" step. It was hard-coded to 6
+            ' (YouTube numbering), so Audio File mode (step 4 of 0-5) showed the
+            ' overall bar at 100% while chunks were still transcribing.
             Dim batchSize = _config.ParallelJobs
             Dim totalDone = 0
 
@@ -490,7 +494,7 @@ Namespace Pipeline
                 Next
 
                 If batchAllSkipped Then
-                    Report(6, $"Transcribing... ({totalDone}/{numChunks})", totalDone, numChunks)
+                    Report(stepIndex, $"Transcribing... ({totalDone}/{numChunks})", totalDone, numChunks)
                     Continue For
                 End If
 
@@ -513,6 +517,16 @@ Namespace Pipeline
                     Next
 
                     If allDone Then Exit While
+
+                    ' Every whisper process has exited but an .srt is still missing:
+                    ' it will never appear, so stop waiting (the results loop below
+                    ' logs which chunks failed). Without this a crashed or
+                    ' misconfigured whisper held the job for the whole timeout.
+                    If batchProcesses.All(Function(p) p.HasExited) Then
+                        ' Exit can come a moment before the file is flushed; recheck once.
+                        Await Task.Delay(500, _ct)
+                        Exit While
+                    End If
                 End While
 
                 ' Report batch results
@@ -522,11 +536,11 @@ Namespace Pipeline
                         Log($"  chunk_{idx}: OK", LogLevel.Success)
                         totalDone += 1
                     Else
-                        Log($"  chunk_{idx}: WARNING - srt not created (timeout)", LogLevel.Err)
+                        Log($"  chunk_{idx}: WARNING - srt not created (whisper exited without it, or timed out)", LogLevel.Err)
                     End If
                 Next
 
-                Report(6, $"Transcribing... ({totalDone}/{numChunks})", totalDone, numChunks)
+                Report(stepIndex, $"Transcribing... ({totalDone}/{numChunks})", totalDone, numChunks)
 
                 ' Kill any remaining processes
                 For Each proc In batchProcesses
@@ -693,6 +707,7 @@ Namespace Pipeline
             ' HttpClient only needed for the direct sidecar path
             Using client As HttpClient = If(useOrchestrator, Nothing, New HttpClient() With {.Timeout = TimeSpan.FromSeconds(30)})
                 Dim translated = 0
+                Dim processed = 0
                 For Each entry In entries
                     _ct.ThrowIfCancellationRequested()
                     Try
@@ -744,8 +759,12 @@ Namespace Pipeline
                         Log($"  Translation failed for entry {entry.Index}: {ex.Message}", LogLevel.Err)
                     End Try
 
-                    If translated Mod 10 = 0 Then
-                        Report(_stepCount - 1, $"Translating... ({translated}/{entries.Count})", translated, entries.Count)
+                    ' Progress follows entries processed, not entries translated: the
+                    ' old "translated Mod 10" test never sent the last report (bar
+                    ' stopped short, e.g. 140/147) and failed entries froze it.
+                    processed += 1
+                    If processed Mod 10 = 0 OrElse processed = entries.Count Then
+                        Report(_stepCount - 1, $"Translating... ({processed}/{entries.Count})", processed, entries.Count)
                     End If
                 Next
 
