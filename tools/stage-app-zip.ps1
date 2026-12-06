@@ -5,11 +5,17 @@
 # salamandra-model/, llama-bin/, tts-models/piper, Bibles) is excluded by
 # construction — only the enumerated items below are copied.
 #   powershell -NoProfile -File tools\stage-app-zip.ps1 -Version 2.7.19
-param([Parameter(Mandatory = $true)][string]$Version)
+#   -OutDir <folder>: put the staging folder and the zip there instead of %TEMP%
+#   (e.g. the repo's Output folder, so nothing is written outside the source tree).
+param(
+    [Parameter(Mandatory = $true)][string]$Version,
+    [string]$OutDir = $env:TEMP
+)
 
 $pub = Join-Path $PSScriptRoot "..\EveryTongue\bin\Publish"
-$stage = Join-Path $env:TEMP "et-app-stage"
-$zip = Join-Path $env:TEMP "EveryTongue_App_v$Version.zip"
+if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory $OutDir | Out-Null }
+$stage = Join-Path $OutDir "et-app-stage"
+$zip = Join-Path $OutDir "EveryTongue_App_v$Version.zip"
 
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory $stage | Out-Null

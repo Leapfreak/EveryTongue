@@ -43,6 +43,7 @@ Namespace Models
         Private Shared ReadOnly _releaseListCacheLock As New Object()
         Private Shared ReadOnly _releaseListCache As New Dictionary(Of String, (FetchedUtc As DateTime, Json As String))()
         Private Shared ReadOnly _releaseListTtl As TimeSpan = TimeSpan.FromMinutes(30)
+        Private Shared ReadOnly _releaseRefreshMinAge As TimeSpan = TimeSpan.FromMinutes(2)
         Private Shared _releaseCacheLoaded As Boolean
 
         Private Shared ReadOnly Property ReleaseCachePath As String
@@ -220,10 +221,10 @@ Namespace Models
                     state.Status = ToolStatus.Installed
                 End If
 
-                Dim release = Await GetLatestReleaseAsync("yt-dlp/yt-dlp")
+                Dim release = Await FindLatestAssetAsync("yt-dlp/yt-dlp", "^yt-dlp\.exe$")
                 If release IsNot Nothing Then
                     state.LatestVersion = release.Value.TagName
-                    state.DownloadUrl = FindAsset(release.Value.Assets, "^yt-dlp\.exe$")
+                    state.DownloadUrl = release.Value.Url
 
                     If state.Status = ToolStatus.Installed Then
                         state.Status = CompareVersionTags(state.InstalledVersion, state.LatestVersion)
@@ -267,10 +268,12 @@ Namespace Models
                     state.Status = ToolStatus.Installed
                 End If
 
-                Dim release = Await GetLatestReleaseAsync("BtbN/FFmpeg-Builds")
+                ' The repo moved from BtbN/FFmpeg-Builds to FFmpeg-Builds/FFmpeg-Builds
+                ' (GitHub redirects the old name; use the current one).
+                Dim release = Await FindLatestAssetAsync("FFmpeg-Builds/FFmpeg-Builds", "ffmpeg-master-latest-win64-gpl\.zip$")
                 If release IsNot Nothing Then
                     state.LatestVersion = release.Value.TagName
-                    state.DownloadUrl = FindAsset(release.Value.Assets, "ffmpeg-master-latest-win64-gpl\.zip$")
+                    state.DownloadUrl = release.Value.Url
 
                     ' FFmpeg uses rolling "autobuild-*" tags with no meaningful semver —
                     ' if the exe exists, treat as up to date and save the tag
@@ -348,12 +351,12 @@ Namespace Models
                     state.Status = ToolStatus.Installed
                 End If
 
-                Dim release = Await GetLatestReleaseAsync("SubtitleEdit/subtitleedit")
+                ' v5.0.0 renamed the portable zip SE<nn>.zip → SubtitleEdit-Windows-x64.zip
+                ' (must not match -ARM64 or -Setup.exe). Keep the old name as a fallback.
+                Dim release = Await FindLatestAssetAsync("SubtitleEdit/subtitleedit", "^(SubtitleEdit-Windows-x64\.zip|SE\d+\.zip)$")
                 If release IsNot Nothing Then
                     state.LatestVersion = release.Value.TagName
-                    ' v5.0.0 renamed the portable zip SE<nn>.zip → SubtitleEdit-Windows-x64.zip
-                    ' (must not match -ARM64 or -Setup.exe). Keep the old name as a fallback.
-                    state.DownloadUrl = FindAsset(release.Value.Assets, "^(SubtitleEdit-Windows-x64\.zip|SE\d+\.zip)$")
+                    state.DownloadUrl = release.Value.Url
 
                     If state.Status = ToolStatus.Installed Then
                         If String.IsNullOrEmpty(state.InstalledVersion) Then
@@ -788,8 +791,16 @@ Namespace Models
         ' validated prompt format are pinned to this build — bump deliberately.
         Private Shared ReadOnly LlamaServerReleaseUrl As String =
             "https://github.com/ggml-org/llama.cpp/releases/download/b10242/llama-b10242-bin-win-vulkan-x64.zip"
+        ' Pinned to the commit that the prompt format was validated against (the
+        ' "v1" branch). On 18 Sep 2026 BSC-LT replaced main with the v3 model
+        ' (salamandraTA_7B_v3_q4_k_m.gguf) and deleted this file from main, so the
+        ' main URL returned 404. A commit SHA cannot move; moving to v3 is a
+        ' deliberate change that needs its own prompt validation.
+        Private Const SalamandraRepo As String = "BSC-LT/salamandraTA-7B-instruct-GGUF"
+        Private Const SalamandraRevision As String = "bfd04b43ea798636e693dd82ab133d287736464d"
+        Private Const SalamandraFileName As String = "salamandraTA_7B_inst_q4.gguf"
         Private Shared ReadOnly SalamandraModelUrl As String =
-            "https://huggingface.co/BSC-LT/salamandraTA-7B-instruct-GGUF/resolve/main/salamandraTA_7B_inst_q4.gguf"
+            $"https://huggingface.co/{SalamandraRepo}/resolve/{SalamandraRevision}/{SalamandraFileName}"
 
         Private Function SalamandraModelFile() As String
             Return AppConfig.ResolvePath(If(_config?.SalamandraModelPath, ".\salamandra-model\salamandraTA_7B_inst_q4.gguf"))
@@ -825,7 +836,7 @@ Namespace Models
                 Try
                     AppLogger.Log(LogEvents.DL_DOWNLOAD_START, "Salamandra model via huggingface_hub (resumable; ~5.1 GB, progress shown at completion)")
                     Await RunProcessAsync(python,
-                        "-c ""from huggingface_hub import hf_hub_download; hf_hub_download(repo_id='BSC-LT/salamandraTA-7B-instruct-GGUF', filename='salamandraTA_7B_inst_q4.gguf', local_dir=r'" & destDir & "')""",
+                        "-c ""from huggingface_hub import hf_hub_download; hf_hub_download(repo_id='" & SalamandraRepo & "', filename='" & SalamandraFileName & "', revision='" & SalamandraRevision & "', local_dir=r'" & destDir & "')""",
                         _toolsDir, timeoutMs:=7200000)
                 Catch ex As Exception
                     AppLogger.Log(LogEvents.DL_DOWNLOAD_ERROR, $"huggingface_hub path failed ({ex.Message}) — falling back to direct download")
@@ -1182,19 +1193,26 @@ Namespace Models
         '  whisper-cli bundle would be a smaller future asset for non-NVIDIA boxes.
         ' ──────────────────────────────────────────
 
+        ''' <summary>The whisper-cli the app will actually run: the configured PathWhisper (like every
+        ''' other tool here). Before 29 Nov 2026 this was hardcoded to the app root, so an install in the
+        ''' legacy whisper\ subfolder - which PathWhisper and the run both use - showed as Missing.</summary>
         Private Function WhisperCliInstalledPath() As String
-            Return Path.Combine(_toolsDir, "whisper-cli.exe")
+            Dim configured = AppConfig.ResolvePath(_config.PathWhisper)
+            Return If(String.IsNullOrEmpty(configured), Path.Combine(_toolsDir, "whisper-cli.exe"), configured)
         End Function
 
         Public Async Function CheckWhisperCliAsync() As Task(Of ToolState)
             Dim state As New ToolState With {.Name = "Whisper CLI + CUDA runtime"}
             Try
-                ' "Installed" requires the exe AND its CUDA 12 runtime DLLs, so a
-                ' deleted runtime is detected as Missing and re-downloadable.
-                If File.Exists(WhisperCliInstalledPath()) AndAlso
-                   File.Exists(Path.Combine(_toolsDir, "cublas64_12.dll")) AndAlso
-                   File.Exists(Path.Combine(_toolsDir, "cublasLt64_12.dll")) AndAlso
-                   File.Exists(Path.Combine(_toolsDir, "cudart64_12.dll")) Then
+                ' "Installed" requires the exe AND its CUDA 12 runtime DLLs (beside the exe,
+                ' where Windows loads them from), so a deleted runtime is detected as Missing
+                ' and re-downloadable.
+                Dim exePath = WhisperCliInstalledPath()
+                Dim exeDir = Path.GetDirectoryName(exePath)
+                If File.Exists(exePath) AndAlso
+                   File.Exists(Path.Combine(exeDir, "cublas64_12.dll")) AndAlso
+                   File.Exists(Path.Combine(exeDir, "cublasLt64_12.dll")) AndAlso
+                   File.Exists(Path.Combine(exeDir, "cudart64_12.dll")) Then
                     state.InstalledVersion = GetSavedVersion(state.Name)
                     If String.IsNullOrEmpty(state.InstalledVersion) Then state.InstalledVersion = "installed"
                     state.Status = ToolStatus.Installed
@@ -1630,11 +1648,36 @@ Namespace Models
             Public Assets As List(Of (Name As String, Url As String))
         End Structure
 
-        Private Shared Async Function GetLatestReleaseAsync(repo As String) As Task(Of ReleaseInfo?)
+        ''' <summary>
+        ''' Latest release of a repo plus the URL of the first asset that matches
+        ''' the pattern. Rolling releases (FFmpeg-Builds "latest") are deleted and
+        ''' re-uploaded daily; a response taken mid-upload has no matching asset,
+        ''' and the cache would replay that gap for the whole TTL (6 Dec 2026:
+        ''' FFmpeg "No download URL" for 70 minutes on a fresh install). On a miss,
+        ''' fetch once more past the cache before giving up.
+        ''' </summary>
+        Private Shared Async Function FindLatestAssetAsync(repo As String, pattern As String) As Task(Of (TagName As String, Url As String)?)
+            Dim release = Await GetLatestReleaseAsync(repo, refresh:=False)
+            If release Is Nothing Then Return Nothing
+            Dim url = FindAsset(release.Value.Assets, pattern)
+            If String.IsNullOrEmpty(url) Then
+                Dim fresh = Await GetLatestReleaseAsync(repo, refresh:=True)
+                If fresh IsNot Nothing Then
+                    release = fresh
+                    url = FindAsset(release.Value.Assets, pattern)
+                End If
+                If String.IsNullOrEmpty(url) Then
+                    AppLogger.Log(LogEvents.DL_CHECK_RESULT, $"{repo} {release.Value.TagName}: no asset matches '{pattern}' ({release.Value.Assets.Count} assets)")
+                End If
+            End If
+            Return (release.Value.TagName, url)
+        End Function
+
+        Private Shared Async Function GetLatestReleaseAsync(repo As String, refresh As Boolean) As Task(Of ReleaseInfo?)
             ' Routed through the persisted cache — this path used to bypass it, so
             ' every yt-dlp/FFmpeg/Subtitle-Edit check was a fresh GitHub API call.
             Dim url = $"https://api.github.com/repos/{repo}/releases/latest"
-            Dim json = Await GetReleaseListJsonAsync(url)
+            Dim json = Await GetReleaseListJsonAsync(url, refresh)
             If String.IsNullOrEmpty(json) Then Return Nothing
 
             Using doc = JsonDocument.Parse(json)
@@ -1661,23 +1704,23 @@ Namespace Models
         End Function
 
         ''' <summary>
-        ''' Searches recent releases for an asset matching the pattern.
-        ''' Used for assets like whisper-server that are versioned independently
-        ''' and may not be attached to every release.
-        ''' </summary>
-        ''' <summary>
         ''' Fetch a GitHub releases-list JSON with a short cache. Within the TTL,
         ''' repeated lookups against the same endpoint reuse one response (several
         ''' tool checks share it per refresh). If the fetch fails or is rate-limited
         ''' (HTTP 403), any cached copy — even stale — is reused so a burst of checks
         ''' survives the anonymous 60/hour budget.
+        ''' refresh=True (an expected asset was missing from the cached copy) skips
+        ''' the TTL, but only when the cached copy is older than
+        ''' _releaseRefreshMinAge, so a burst of checks costs one extra call at most.
         ''' </summary>
-        Private Shared Async Function GetReleaseListJsonAsync(url As String) As Task(Of String)
+        Private Shared Async Function GetReleaseListJsonAsync(url As String, refresh As Boolean) As Task(Of String)
             SyncLock _releaseListCacheLock
                 EnsureReleaseCacheLoaded()
                 Dim hit As (FetchedUtc As DateTime, Json As String) = Nothing
-                If _releaseListCache.TryGetValue(url, hit) AndAlso (DateTime.UtcNow - hit.FetchedUtc) < _releaseListTtl Then
-                    Return hit.Json
+                If _releaseListCache.TryGetValue(url, hit) Then
+                    Dim age = DateTime.UtcNow - hit.FetchedUtc
+                    Dim maxAge = If(refresh, _releaseRefreshMinAge, _releaseListTtl)
+                    If age < maxAge Then Return hit.Json
                 End If
             End SyncLock
 
@@ -1709,12 +1752,26 @@ Namespace Models
             Return Nothing
         End Function
 
+        ''' <summary>
+        ''' Searches recent releases for an asset matching the pattern.
+        ''' Used for assets like whisper-server that are versioned independently
+        ''' and may not be attached to every release. On a miss in the cached copy,
+        ''' fetches once more past the cache (see FindLatestAssetAsync).
+        ''' </summary>
         Private Shared Async Function FindAssetAcrossReleasesAsync(repo As String, pattern As String) As Task(Of (Url As String, TagName As String)?)
             ' per_page=100 (GitHub max): component binaries (whisper-server, etc.)
             ' may live on an OLD release far behind the most-recent few, so a small
             ' window would miss them once many app releases have been published.
             Dim url = $"https://api.github.com/repos/{repo}/releases?per_page=100"
-            Dim json = Await GetReleaseListJsonAsync(url)
+            Dim found = FindAssetInReleaseList(Await GetReleaseListJsonAsync(url, refresh:=False), pattern)
+            If found Is Nothing Then
+                found = FindAssetInReleaseList(Await GetReleaseListJsonAsync(url, refresh:=True), pattern)
+                If found Is Nothing Then AppLogger.Log(LogEvents.DL_CHECK_RESULT, $"{repo}: no release asset matches '{pattern}'")
+            End If
+            Return found
+        End Function
+
+        Private Shared Function FindAssetInReleaseList(json As String, pattern As String) As (Url As String, TagName As String)?
             If String.IsNullOrEmpty(json) Then Return Nothing
 
             Using doc = JsonDocument.Parse(json)
