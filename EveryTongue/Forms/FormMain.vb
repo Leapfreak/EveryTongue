@@ -270,6 +270,7 @@ Public Class FormMain
         ' Audio broadcast (/listen): sound-card capture through WASAPI.
         _serverController.BroadcastCaptureFactory = Function(name) Services.Audio.WasapiBroadcastCapture.Create(name)
         _serverController.BroadcastInputDeviceProvider = AddressOf Services.Audio.WasapiBroadcastCapture.GetInputNames
+        _serverController.BroadcastLoopbackFactory = AddressOf Services.Audio.WasapiBroadcastCapture.CreateLoopback
 
         ' Dictation: system-wide voice typing. We're in Form Load, so the window handle
         ' exists (RegisterHotKey needs a valid HWND).

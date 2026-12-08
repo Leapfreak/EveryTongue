@@ -34,9 +34,12 @@ async function admin(body, pin = PIN) {
 }
 
 // ── Listener (browser-like WebSocket, Node 22+) ──
+// This script listens from the SAME computer that sends the web mic, which the server
+// blocks as a feedback loop; the admin override (PIN) lets the test listen anyway.
+const LISTEN_URL = `${WSBASE}/ws/listen?allowSameDevice=1&pin=${encodeURIComponent(PIN)}`;
 function listener() {
     return new Promise((resolve, reject) => {
-        const ws = new WebSocket(`${WSBASE}/ws/listen`);
+        const ws = new WebSocket(LISTEN_URL);
         ws.binaryType = "arraybuffer";
         const L = { ws, frames: [], texts: [], hello: null, onFrame: null };
         ws.onmessage = e => {
@@ -93,7 +96,7 @@ function stalledListener() {
     return new Promise((resolve, reject) => {
         const sock = net.connect(PORT, "127.0.0.1", () => {
             const key = crypto.randomBytes(16).toString("base64");
-            sock.write(`GET /ws/listen HTTP/1.1\r\nHost: 127.0.0.1:${PORT}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +
+            sock.write(`GET /ws/listen?allowSameDevice=1&pin=${encodeURIComponent(PIN)} HTTP/1.1\r\nHost: 127.0.0.1:${PORT}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +
                 `Sec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`);
         });
         sock.once("data", d => {
@@ -140,7 +143,9 @@ async function measureDelays(src, L, count) {
 
 (async function main() {
     // 0. Start from a known state.
-    let r = await admin({ source: "None", settings: { outputSampleRate: 48000, feedbackGuard: 5 } });
+    // Guard off until step 7: the steady test tones below (3 s of 1 kHz) are exactly
+    // what the guard's sustained-howl rule mutes.
+    let r = await admin({ source: "None", settings: { outputSampleRate: 48000, feedbackGuard: 0 } });
     check("admin POST with the PIN", r.status === 200, `HTTP ${r.status}`);
     r = await admin({ source: "WebMic" }, "wrong-pin");
     check("admin POST with a wrong PIN is refused", r.status === 403, `HTTP ${r.status}`);
@@ -160,8 +165,24 @@ async function measureDelays(src, L, count) {
     try { const bad = await source("wrong-pin"); bad.close(); } catch (e) { refused = true; }
     check("web-mic socket with a wrong PIN is refused", refused, refused ? "refused" : "accepted");
     const src = await source();
+    // Feedback-loop block: a plain listener on the device that sends the mic is refused.
+    const blocked = await new Promise(resolve => {
+        const ws = new WebSocket(`${WSBASE}/ws/listen`);
+        let got = null;
+        ws.onmessage = e => { if (typeof e.data === "string") got = JSON.parse(e.data); };
+        ws.onclose = e => resolve({ msg: got, code: e.code });
+        ws.onerror = () => { };
+        setTimeout(() => { try { ws.close(); } catch (x) { } resolve({ msg: got, code: "timeout" }); }, 3000);
+    });
+    check("listener on the web-mic device is refused (feedback loop)", blocked.msg && blocked.msg.type === "refused", JSON.stringify(blocked.msg));
+    check("refused listener gets a proper close (1000, not 1006 abnormal)", blocked.code === 1000, `close code ${blocked.code}`);
     const A = await listener();
     check("listener gets the hello message", A.hello && A.hello.sampleRate === 48000 && A.hello.available === true, JSON.stringify(A.hello));
+    // Delay measurement: a ping is answered with a pong through the listener's queue.
+    A.ws.send(JSON.stringify({ type: "ping", t: 12345 }));
+    await sleep(300);
+    const pong = A.texts.find(m => m.type === "pong");
+    check("delay ping is answered (pong through the audio queue)", pong && pong.t === 12345 && typeof pong.queued === "number", JSON.stringify(pong));
 
     // 2. Sample integrity: 3 s of 1 kHz.
     await stream(src, 30, silence);
@@ -233,6 +254,7 @@ async function measureDelays(src, L, count) {
     }
 
     // 7. Feedback guard end to end: a growing pure tone through the web mic.
+    await admin({ settings: { feedbackGuard: 5 } });
     const m0 = await (await fetch(`${BASE}/api/broadcast/meters?pin=${PIN}`)).json();
     let k = 0;
     await stream(src, 250, () => frameOf(() => {
@@ -247,6 +269,15 @@ async function measureDelays(src, L, count) {
     check("feedback guard fires end to end and mutes the broadcast", m1.feedbackGuardCount === m0.feedbackGuardCount + 1 && mutedPeak < 0.01,
         `count ${m0.feedbackGuardCount} → ${m1.feedbackGuardCount}, output peak while muted ${mutedPeak.toFixed(4)}`);
     await stream(src, 450, silence);   // let the 3 s mute + 1 s fade-in pass
+
+    // 7b. A loop that already saturated: a STEADY pure tone (not growing) is caught too.
+    const s0 = await (await fetch(`${BASE}/api/broadcast/meters?pin=${PIN}`)).json();
+    await stream(src, 300, sine(2500, -6));
+    const s1 = await (await fetch(`${BASE}/api/broadcast/meters?pin=${PIN}`)).json();
+    check("feedback guard fires on a steady (saturated) howl end to end", s1.feedbackGuardCount === s0.feedbackGuardCount + 1,
+        `count ${s0.feedbackGuardCount} → ${s1.feedbackGuardCount} after 3 s of a steady 2.5 kHz tone`);
+    await stream(src, 450, silence);
+    await admin({ settings: { feedbackGuard: 0 } });
 
     // 8. Test-tone source: pull capture starts because someone listens.
     src.close();

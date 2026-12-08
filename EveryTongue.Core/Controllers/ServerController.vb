@@ -29,6 +29,8 @@ Namespace Controllers
         Public Property BroadcastCaptureFactory As Func(Of String, Services.Broadcast.IBroadcastCaptureSource)
         ''' <summary>Head-supplied sound-card input names for the broadcast source picker; flows into ServerOptions.</summary>
         Public Property BroadcastInputDeviceProvider As Func(Of List(Of String))
+        ''' <summary>Head-supplied loopback capture (the computer's own sound) for the broadcast; flows into ServerOptions.</summary>
+        Public Property BroadcastLoopbackFactory As Func(Of Services.Broadcast.IBroadcastCaptureSource)
 
         ' State
         Private _kestrelHost As KestrelHost
@@ -120,6 +122,7 @@ Namespace Controllers
                     .AudioDeviceProvider = AudioDeviceProvider,
                     .BroadcastCaptureFactory = BroadcastCaptureFactory,
                     .BroadcastInputDeviceProvider = BroadcastInputDeviceProvider,
+                    .BroadcastLoopbackFactory = BroadcastLoopbackFactory,
                     .AudioBroadcastProvider = Function() _config.AudioBroadcast,
                     .ConferenceTemplates = _config.ConferenceTemplates
                 }

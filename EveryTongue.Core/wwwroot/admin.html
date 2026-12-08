@@ -138,6 +138,9 @@
                         <select id="bcDevice"></select>
                         <div class="hint" data-i18n="bcDeviceHint">For the livestream mix, install NDI Tools and choose "NDI Virtual Input". A mixer aux with voice and music balanced for listeners works best.</div>
                     </div>
+                    <div id="bcComputerSoundRow" style="display:none">
+                        <div class="hint" data-i18n="bcComputerSoundHint">Sends whatever this computer plays through its Windows default output (a video, a recording). Listening on this computer is blocked: it would feed back and squeal.</div>
+                    </div>
                     <div id="bcWebMicRow" style="display:none">
                         <button class="btn btn-secondary" id="bcWebMicBtn" data-i18n="bcWebMicStart">Send this device's microphone</button>
                         <div class="hint" id="bcWebMicMsg"></div>
@@ -282,6 +285,6 @@
         <button class="btn btn-secondary" id="btnQrClose" style="max-width:200px" data-i18n="lbClose">Close</button>
     </div>
 
-    <script src="js/admin.js"></script>
+    <script src="js/admin.js?v=2.19.0.2"></script>
 </body>
 </html>

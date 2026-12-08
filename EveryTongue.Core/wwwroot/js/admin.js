@@ -70,6 +70,8 @@
         bcHint: "Sends the sound to phones at /listen: for headphones and hearing aids, and for people outside the room. Not linked to rooms.",
         bcSource: "Source", bcSrcNone: "Off — no source", bcSrcSoundCard: "Sound card (this computer)",
         bcSrcWebMic: "Microphone of a phone or browser", bcSrcTestTone: "Test tone (beeps)",
+        bcSrcComputerSound: "Sound playing on this computer",
+        bcComputerSoundHint: "Sends whatever this computer plays through its Windows default output (a video, a recording). Listening on this computer is blocked: it would feed back and squeal.",
         bcDevice: "Input", bcDeviceDefault: "(Windows default input)",
         bcDeviceHint: "For the livestream mix, install NDI Tools and choose \"NDI Virtual Input\". A mixer aux with voice and music balanced for listeners works best.",
         bcName: "Name shown on phones", bcNamePh: "Live audio",
@@ -540,7 +542,7 @@
         ["limiterCeilingDb", "bcLimiter", 0.5], ["feedbackGuard", "bcFeedbackGuard", 1],
         ["jitterMinMs", "bcJitterMin", 10], ["jitterMaxMs", "bcJitterMax", 10]
     ];
-    const BC_SOURCES = { None: "bcSrcNone", SoundCard: "bcSrcSoundCard", WebMic: "bcSrcWebMic", TestTone: "bcSrcTestTone" };
+    const BC_SOURCES = { None: "bcSrcNone", SoundCard: "bcSrcSoundCard", ComputerSound: "bcSrcComputerSound", WebMic: "bcSrcWebMic", TestTone: "bcSrcTestTone" };
     let bc = null;                 // last /api/broadcast/admin payload
     let bcMeterTimer = null;
     let bcDialTimer = null;
@@ -585,6 +587,7 @@
         src.value = bc.source;
         $("bcDeviceRow").style.display = bc.source === "SoundCard" ? "" : "none";
         $("bcWebMicRow").style.display = bc.source === "WebMic" ? "" : "none";
+        $("bcComputerSoundRow").style.display = bc.source === "ComputerSound" ? "" : "none";
         const dev = $("bcDevice");
         const devices = [""].concat(bc.devices);
         if (bc.deviceName && devices.indexOf(bc.deviceName) < 0) devices.push(bc.deviceName);

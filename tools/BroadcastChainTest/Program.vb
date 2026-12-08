@@ -341,6 +341,11 @@ Module Program
         Dim tLow = GuardFiresAt(Mix(GrowingTone(800, 4), Speech(4, -12)), 5)
         Check("feedback guard fires on a growing 800 Hz tone", tLow > 0 AndAlso tLow < 2.5, $"fired at {tLow:0.00} s")
 
+        ' A loop that already saturated: steady (not growing) pure tone, limiter pinned.
+        Dim tSteady = GuardFiresAt(Mix(Sine(2500, -6, 5), Speech(5, -12)), 5)
+        Check("feedback guard fires on a steady saturated howl (not growing)", tSteady > 0 AndAlso tSteady < 3,
+              $"fired at {tSteady:0.00} s")
+
         Dim tOff = GuardFiresAt(howl, 0)
         Check("feedback guard sensitivity 0 = off", tOff < 0, If(tOff < 0, "never fired", $"fired at {tOff:0.00} s"))
 
@@ -396,7 +401,9 @@ Module Program
     Private Sub ChainIntegrity()
         ' Test tone through the default chain at each output outRate: still 1 kHz, no gaps.
         For Each outRate In BroadcastSoundSettings.OutputRates
-            Dim s As New BroadcastSoundSettings With {.OutputSampleRate = outRate}
+            ' Guard off: a steady 2 s pure tone is exactly what the guard's sustained-howl
+            ' rule mutes (FeedbackGuardCases covers the guard). This case checks resampling.
+            Dim s As New BroadcastSoundSettings With {.OutputSampleRate = outRate, .FeedbackGuard = 0}
             Dim chain As New SoundChain(s)
             Dim samples As New List(Of Short)
             Dim x = Sine(1000, -18, 2)

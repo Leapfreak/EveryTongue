@@ -65,6 +65,10 @@
         ''' <summary>Head-supplied list of sound-card input names for the broadcast source picker.</summary>
         Public Property BroadcastInputDeviceProvider As Func(Of List(Of String))
 
+        ''' <summary>Head-supplied capture of what the server computer itself plays (WASAPI
+        ''' loopback of the default output) for the ComputerSound source; Nothing = unsupported.</summary>
+        Public Property BroadcastLoopbackFactory As Func(Of Services.Broadcast.IBroadcastCaptureSource)
+
         ''' <summary>The LIVE audio broadcast config (AppConfig.AudioBroadcast). A provider,
         ''' not a reference: the raw-config editor replaces the object.</summary>
         Public Property AudioBroadcastProvider As Func(Of Models.AudioBroadcastConfig)

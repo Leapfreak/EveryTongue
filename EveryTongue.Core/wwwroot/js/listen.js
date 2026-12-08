@@ -26,7 +26,8 @@
         lsnNotOn: "The audio broadcast is not on at the moment.",
         lsnReconnecting: "Connection lost. Reconnecting…",
         lsnNoSound: "Connected — no sound is being sent at the moment.",
-        lsnUnsupported: "This browser cannot play the broadcast. Please update it or use another browser."
+        lsnUnsupported: "This browser cannot play the broadcast. Please update it or use another browser.",
+        lsnSameDevice: "The broadcast sound comes from this device, so it cannot play here: it would feed back into the broadcast and squeal. Please listen on another phone."
     };
     function t(k) { return LT[k] || k; }
     function applyI18n() {
@@ -57,6 +58,38 @@
     let startedAt = 0, lastFrameAt = 0, lastSeq = -1, gaps = 0;
     let stats = { bufferedMs: 0, targetMs: 0, playing: false, underruns: 0, skips: 0, consumed: 0 };
     let wakeLock = null;
+    let errorText = "";           // shown until the next Play (renderAll must not wipe it)
+    let rxFrames = 0, rxPeak = 0; // this listening session (reported once, at Stop)
+    // Delay measurement: pings answered by the server THROUGH this phone's audio queue,
+    // so half the round trip = network + any server-side backlog.
+    let pingTimer = null, delayReportTimer = null, rtts = [], lastQueued = 0;
+    function median(a) { const b = a.slice().sort((x, y) => x - y); return b.length ? b[b.length >> 1] : NaN; }
+    function delayReport(label) {
+        const rtt = median(rtts), rttMin = rtts.length ? Math.min.apply(null, rtts) : NaN;
+        const net = rtt / 2;
+        const outMs = ctx ? ((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000 : NaN;
+        const total = net + stats.bufferedMs + outMs;
+        slog("delay (" + label + "): network+server ≈ " + Math.round(net) + " ms (round trip median " + Math.round(rtt) +
+             " ms, min " + Math.round(rttMin) + " ms, " + rtts.length + " pings; server backlog at last ping " + lastQueued * 10 + " ms)" +
+             ", phone buffer " + stats.bufferedMs + " ms (target " + stats.targetMs + " ms, min setting " + (info ? info.jitterMinMs : "?") + " ms)" +
+             ", phone audio output ≈ " + Math.round(outMs) + " ms (base " + (ctx ? ctx.baseLatency : "?") + " s + output " + (ctx ? ctx.outputLatency : "?") + " s)" +
+             ", total ≈ " + Math.round(total) + " ms; underruns=" + stats.underruns + " skips=" + stats.skips);
+    }
+    function startPings() {
+        if (pingTimer) return;
+        pingTimer = setInterval(() => {
+            if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "ping", t: performance.now() }));
+        }, 2000);
+    }
+    function stopPings() {
+        clearInterval(pingTimer); pingTimer = null;
+        clearTimeout(delayReportTimer); delayReportTimer = null;
+    }
+    // Diagnostics into the SERVER log (SLOG pattern — never ask for browser dev tools).
+    function slog(msg) {
+        try { fetch("/api/broadcast/client-log", { method: "POST", headers: { "Content-Type": "text/plain" }, body: String(msg).slice(0, 400) }).catch(() => { }); }
+        catch (e) { /* diagnostics only */ }
+    }
     // Test hook (tools/verify-listen-page.js): read-only view of the player state.
     window.__listen = { get stats() { return stats; }, get playing() { return playing; },
                         get connected() { return connected; }, get gaps() { return gaps; },
@@ -167,7 +200,7 @@
 
     function renderStatus() {
         $("liveBadge").classList.toggle("live", atLiveEdge());
-        let s = "";
+        let s = playing ? "" : errorText;
         if (playing && !connected) s = t("lsnReconnecting");
         else if (playing && connected && Date.now() - lastFrameAt > 2000) s = t("lsnNoSound");
         $("status").textContent = s;
@@ -237,7 +270,10 @@
         sock.binaryType = "arraybuffer";
         ws = sock;
         sock.onopen = () => {
-            connected = true; reconnectDelay = 500; lastSeq = -1;
+            slog("socket open (" + proto + ")");
+            // Backoff is reset on the server's hello, not here: a socket that opens and is
+            // closed straight away must keep backing off (500 ms → 5 s), not retry 2×/s.
+            connected = true; lastSeq = -1;
             // No backlog after a reconnect: start from the live edge.
             if (worklet) worklet.port.postMessage({ type: "flush" });
             renderStatus();
@@ -245,6 +281,21 @@
         sock.onmessage = e => {
             if (typeof e.data === "string") {
                 let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+                if (m.type === "refused") {
+                    // The server blocks a feedback loop: this device is the sound source.
+                    slog("refused by the server: " + m.reason);
+                    stop();
+                    errorText = t("lsnSameDevice");
+                    renderStatus();
+                    return;
+                }
+                if (m.type === "pong") {
+                    rtts.push(performance.now() - m.t);
+                    if (rtts.length > 30) rtts.shift();
+                    lastQueued = m.queued || 0;
+                    return;
+                }
+                if (m.type === "hello") { reconnectDelay = 500; startPings(); }
                 if (m.type === "hello" || m.type === "format" || m.type === "state") {
                     info = Object.assign(info || {}, m);
                     sendFormat(m);
@@ -258,10 +309,14 @@
             if (lastSeq >= 0 && seq !== ((lastSeq + 1) >>> 0)) gaps++;
             lastSeq = seq;
             lastFrameAt = Date.now();
+            rxFrames++;
+            const pcm = new Int16Array(buf, 4, (buf.byteLength - 4) >> 1);
+            for (let i = 0; i < pcm.length; i++) { const a = pcm[i] < 0 ? -pcm[i] : pcm[i]; if (a > rxPeak) rxPeak = a; }
             if (worklet) worklet.port.postMessage({ type: "frame", buf: buf.slice(4) });
         };
-        sock.onclose = () => {
+        sock.onclose = ev => {
             if (ws !== sock) return;
+            slog("socket closed code=" + ev.code + (ev.reason ? " reason=" + ev.reason : "") + (playing ? " (reconnecting)" : ""));
             connected = false; ws = null;
             if (playing) {
                 reconnectTimer = setTimeout(connect, reconnectDelay);
@@ -274,26 +329,41 @@
 
     // ── Play / Stop ──
     async function play() {
-        playing = true; startedAt = Date.now(); lastFrameAt = Date.now(); gaps = 0;
+        playing = true; startedAt = Date.now(); lastFrameAt = Date.now(); gaps = 0; errorText = "";
+        rxFrames = 0; rxPeak = 0; rtts = [];
         renderAll();
+        slog("Play pressed: secure=" + window.isSecureContext + " AudioContext=" + !!(window.AudioContext || window.webkitAudioContext) +
+             " AudioWorkletNode=" + !!window.AudioWorkletNode + " ua=" + navigator.userAgent);
         try {
             if (!ctx) await buildAudio();
             if (ctx.state !== "running") await ctx.resume();
         } catch (e) {
             playing = false;
-            $("status").textContent = t("lsnUnsupported");
+            slog("audio start FAILED: " + (e && e.name) + ": " + (e && e.message) + " ctxState=" + (ctx ? ctx.state : "none"));
+            errorText = t("lsnUnsupported");
             renderAll();
             return;
         }
+        slog("audio started: ctxState=" + ctx.state + " ctxRate=" + ctx.sampleRate + " baseLatency=" + ctx.baseLatency);
         // Quiet start: 2 s fade-in.
         const g = nodes.fade.gain, now = ctx.currentTime;
         g.cancelScheduledValues(now); g.setValueAtTime(0, now); g.linearRampToValueAtTime(1, now + 2);
         connect();
         acquireWakeLock();
+        delayReportTimer = setTimeout(() => { if (playing) delayReport("15 s after Play"); }, 15000);
     }
 
     function stop() {
         // Instant: silence first, then tear down. No fade-out, no confirmation.
+        if (playing) {
+            // One summary line per listening session (never a periodic report: many phones).
+            const peakDb = rxPeak > 0 ? (20 * Math.log10(rxPeak / 32768)).toFixed(1) : "-inf";
+            slog("stopped after " + Math.round((Date.now() - startedAt) / 1000) + " s: framesReceived=" + rxFrames +
+                 " receivedPeak=" + peakDb + " dBFS gaps=" + gaps + " underruns=" + stats.underruns +
+                 " ctxState=" + (ctx ? ctx.state : "none") + " vol=" + volume);
+            delayReport("at Stop");
+        }
+        stopPings();
         playing = false;
         if (nodes) { const g = nodes.fade.gain; g.cancelScheduledValues(ctx.currentTime); g.value = 0; }
         clearTimeout(reconnectTimer);

@@ -157,6 +157,9 @@ Namespace Services.Infrastructure
         Public Const BCAST_FEEDBACK_GUARD As Integer = 6216
         Public Const BCAST_SETTINGS_CHANGED As Integer = 6217
         Public Const BCAST_SOURCE_CHANGED As Integer = 6218
+        Public Const BCAST_STATS As Integer = 6219
+        Public Const BCAST_CLIENT_REPORT As Integer = 6220
+        Public Const BCAST_LOOP_BLOCKED As Integer = 6221
 
         ' ── Localization (6300–6399) ──
         Public Const LOCALE_LOADED As Integer = 6300
@@ -374,6 +377,9 @@ Namespace Services.Infrastructure
             R(BCAST_FEEDBACK_GUARD, LogCategory.Audio, LogSeverity.Warning, "Audio broadcast: feedback guard muted the broadcast (growing tone)")
             R(BCAST_SETTINGS_CHANGED, LogCategory.Audio, LogSeverity.Info, "Audio broadcast: admin changed source/preset/dials")
             R(BCAST_SOURCE_CHANGED, LogCategory.Audio, LogSeverity.Info, "Audio broadcast: web microphone connected/disconnected")
+            R(BCAST_STATS, LogCategory.Audio, LogSeverity.Info, "Audio broadcast: 10 s summary while someone listens (frames sent, input/output peak, gate)")
+            R(BCAST_CLIENT_REPORT, LogCategory.Audio, LogSeverity.Info, "Audio broadcast: diagnostic report from a /listen phone (player state, received level)")
+            R(BCAST_LOOP_BLOCKED, LogCategory.Audio, LogSeverity.Warning, "Audio broadcast: listener refused/stopped — it is the device the sound comes from (feedback loop)")
 
             ' Localization
             R(LOCALE_LOADED, LogCategory.Localization, LogSeverity.Info, "Language pack loaded")

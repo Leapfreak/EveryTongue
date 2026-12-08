@@ -46,20 +46,47 @@ Namespace Server
                     .jitterMaxMs = s.JitterMaxMs})
             End Function)
 
+            ' Diagnostic line from a /listen phone into the server log (the SLOG pattern:
+            ' never ask the user to open browser dev tools). Plain text, capped.
+            app.MapPost("/api/broadcast/client-log", Async Function(context As HttpContext) As Task
+                Dim text As String
+                Using reader As New IO.StreamReader(context.Request.Body)
+                    Dim buf(399) As Char
+                    Dim n = Await reader.ReadBlockAsync(buf, 0, buf.Length)
+                    text = New String(buf, 0, n)
+                End Using
+                text = New String(text.Where(Function(c) Not Char.IsControl(c)).ToArray())
+                Dim remote = If(context.Connection.RemoteIpAddress?.ToString(), "?")
+                AppLogger.Log(LogEvents.BCAST_CLIENT_REPORT, $"Audio broadcast: phone {remote}: {text}")
+                context.Response.StatusCode = 204
+            End Function)
+
             app.Map("/ws/listen", Async Function(context As HttpContext) As Task
                 If Not context.WebSockets.IsWebSocketRequest Then
                     context.Response.StatusCode = 400
                     Return
                 End If
                 Dim svc = context.RequestServices.GetRequiredService(Of AudioBroadcastService)()
+                ' Admin override of the feedback-loop block (headphones on the source device, tests).
+                Dim allowSameDevice = context.Request.Query("allowSameDevice").ToString() = "1"
+                If allowSameDevice AndAlso Not SettingsPinOk(context, context.Request.Query("pin").ToString()) Then
+                    context.Response.StatusCode = 403
+                    Return
+                End If
                 Using ws = Await context.WebSockets.AcceptWebSocketAsync()
                     Using cts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted)
                         Dim sink As New WebSocketBroadcastSink(ws)
                         Dim remote = If(context.Connection.RemoteIpAddress?.ToString(), "?")
-                        Dim pump = svc.RunListenerAsync(sink, remote, cts.Token)
-                        ' Listeners send nothing; reading only notices the close.
-                        Dim reader = ReceiveUntilCloseAsync(ws, Nothing, cts.Token)
-                        Await Task.WhenAny(pump, reader)
+                        Dim pump = svc.RunListenerAsync(sink, remote, cts.Token, allowSameDevice)
+                        ' Listeners send only delay pings (answered through the audio queue);
+                        ' reading also notices the close.
+                        Dim reader = ReceiveUntilCloseAsync(ws, Nothing, cts.Token,
+                                                            Sub(text) svc.HandleListenerText(sink, text))
+                        Dim first = Await Task.WhenAny(pump, reader)
+                        ' The server ended the listener (refused, stopped): send a proper close
+                        ' frame BEFORE cancelling the read — cancelling a pending ReceiveAsync
+                        ' aborts the socket and the phone sees an abnormal close (1006).
+                        If first Is pump Then Await CloseQuietlyAsync(ws)
                         cts.Cancel()
                         Await ObserveAsync(pump, "listener send")
                         Await ObserveAsync(reader, "listener receive")
@@ -80,7 +107,7 @@ Namespace Server
                 Dim svc = context.RequestServices.GetRequiredService(Of AudioBroadcastService)()
                 Using ws = Await context.WebSockets.AcceptWebSocketAsync()
                     Dim sink As New WebSocketBroadcastSink(ws)
-                    svc.AttachWebMicSender(sink)
+                    svc.AttachWebMicSender(sink, context.Connection.RemoteIpAddress?.ToString())
                     Try
                         Await ObserveAsync(ReceiveUntilCloseAsync(ws,
                             Sub(data, count) svc.PushWebMicPcm(sink, data, count), context.RequestAborted), "web microphone receive")
@@ -152,7 +179,7 @@ Namespace Server
                     Dim payload As Object
                     SyncLock _broadcastLock
                         Dim changes As New List(Of String)
-                        errorCode = ApplyBroadcastChanges(cfgRoot.AudioBroadcast, root, svc.SoundCardSupported, changes)
+                        errorCode = ApplyBroadcastChanges(cfgRoot.AudioBroadcast, root, svc.SoundCardSupported, svc.LoopbackSupported, changes)
                         If errorCode Is Nothing AndAlso changes.Count > 0 Then
                             svc.ApplyConfig()
                             SettingsSaveHandler?.Invoke()
@@ -173,7 +200,8 @@ Namespace Server
         ''' <summary>Applies one admin request to the broadcast config. Returns an error
         ''' code, or Nothing on success; lists what changed (for the log).</summary>
         Friend Function ApplyBroadcastChanges(cfg As AudioBroadcastConfig, root As JsonElement,
-                                              soundCardSupported As Boolean, changes As List(Of String)) As String
+                                              soundCardSupported As Boolean, loopbackSupported As Boolean,
+                                              changes As List(Of String)) As String
             cfg.EnsureDefaults()
 
             Dim srcText = JsonStr(root, "source")
@@ -181,6 +209,7 @@ Namespace Server
                 Dim src As BroadcastSourceKind
                 If Not [Enum].TryParse(srcText, True, src) OrElse Not [Enum].IsDefined(src) Then Return "invalidSource"
                 If src = BroadcastSourceKind.SoundCard AndAlso Not soundCardSupported Then Return "soundCardUnsupported"
+                If src = BroadcastSourceKind.ComputerSound AndAlso Not loopbackSupported Then Return "soundCardUnsupported"
                 If src <> cfg.Source Then cfg.Source = src : changes.Add($"source={src}")
             End If
             Dim device = JsonStr(root, "deviceName")
@@ -255,6 +284,7 @@ Namespace Server
             cfg.EnsureDefaults()
             Dim sources As New List(Of String) From {BroadcastSourceKind.None.ToString()}
             If svc.SoundCardSupported Then sources.Add(BroadcastSourceKind.SoundCard.ToString())
+            If svc.LoopbackSupported Then sources.Add(BroadcastSourceKind.ComputerSound.ToString())
             sources.Add(BroadcastSourceKind.WebMic.ToString())
             sources.Add(BroadcastSourceKind.TestTone.ToString())
             Return New With {
@@ -276,9 +306,10 @@ Namespace Server
         End Function
 
         ''' <summary>Reads a socket until it closes. onBinary gets each complete binary
-        ''' message (Nothing = discard everything).</summary>
+        ''' message (Nothing = discard everything); onText each complete text message.</summary>
         Private Async Function ReceiveUntilCloseAsync(ws As WebSocket, onBinary As Action(Of Byte(), Integer),
-                                                      ct As CancellationToken) As Task
+                                                      ct As CancellationToken,
+                                                      Optional onText As Action(Of String) = Nothing) As Task
             Dim buf(65535) As Byte
             Dim filled = 0
             While ws.State = WebSocketState.Open AndAlso Not ct.IsCancellationRequested
@@ -287,6 +318,9 @@ Namespace Server
                 filled += r.Count
                 If r.EndOfMessage OrElse filled = buf.Length Then
                     If r.MessageType = WebSocketMessageType.Binary AndAlso onBinary IsNot Nothing Then onBinary(buf, filled)
+                    If r.MessageType = WebSocketMessageType.Text AndAlso onText IsNot Nothing AndAlso r.EndOfMessage Then
+                        onText(System.Text.Encoding.UTF8.GetString(buf, 0, filled))
+                    End If
                     filled = 0
                 End If
             End While

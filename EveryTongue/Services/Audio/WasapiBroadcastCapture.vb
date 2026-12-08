@@ -27,9 +27,23 @@ Namespace Services.Audio
 
         Public Event Failed As EventHandler(Of String) Implements IBroadcastCaptureSource.Failed
 
-        Private Sub New(device As MMDevice)
+        ''' <summary>True = capture what this device PLAYS (loopback of an output).</summary>
+        Private ReadOnly _loopback As Boolean
+
+        Private Sub New(device As MMDevice, Optional loopback As Boolean = False)
             _device = device
+            _loopback = loopback
         End Sub
+
+        ''' <summary>What this computer plays: loopback of the Windows default output, or
+        ''' Nothing when there is no output device. Windows sends no packets while
+        ''' nothing plays; the phones then show "no sound is being sent".</summary>
+        Public Shared Function CreateLoopback() As Services.Broadcast.IBroadcastCaptureSource
+            Using en As New MMDeviceEnumerator()
+                If Not en.HasDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia) Then Return Nothing
+                Return New WasapiBroadcastCapture(en.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia), loopback:=True)
+            End Using
+        End Function
 
         ''' <summary>Active capture inputs by friendly name (the broadcast source picker).</summary>
         Public Shared Function GetInputNames() As List(Of String)
@@ -59,10 +73,13 @@ Namespace Services.Audio
 
         Public Sub Start(onSamples As Action(Of Single(), Integer)) Implements IBroadcastCaptureSource.Start
             _onSamples = onSamples
-            _capture = New WasapiCapture(_device, True, 10)
+            _capture = If(_loopback, New WasapiLoopbackCapture(_device), New WasapiCapture(_device, True, 10))
             _step = _capture.WaveFormat.SampleRate / CDbl(SoundChain.InputRate)
             AddHandler _capture.DataAvailable, AddressOf OnData
             AddHandler _capture.RecordingStopped, AddressOf OnStopped
+            Dim wf = _capture.WaveFormat
+            Services.Infrastructure.AppLogger.Log(Services.Infrastructure.LogEvents.BCAST_CAPTURE_START,
+                $"Audio broadcast: Windows {If(_loopback, "output (loopback)", "input")} '{_device.FriendlyName}' (id {_device.ID}) format {wf.SampleRate} Hz, {wf.Channels} ch, {wf.BitsPerSample}-bit {wf.Encoding}")
             _capture.StartRecording()
         End Sub
 
@@ -71,6 +88,8 @@ Namespace Services.Audio
             Dim ch = fmt.Channels
             Dim bytesPerSample = fmt.BitsPerSample \ 8
             Dim frames = e.BytesRecorded \ (bytesPerSample * ch)
+            ' WASAPI sometimes delivers an empty packet: nothing to do (mono(frames - 1) below would be mono(-1)).
+            If frames <= 0 Then Return
             Dim ext = TryCast(fmt, WaveFormatExtensible)
             Dim isFloat = fmt.Encoding = WaveFormatEncoding.IeeeFloat OrElse
                 (ext IsNot Nothing AndAlso ext.SubFormat = IeeeFloatSubFormat)

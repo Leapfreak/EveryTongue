@@ -116,6 +116,15 @@ Namespace Services.Broadcast
             End SyncLock
         End Function
 
+        ''' <summary>The noise gate's current state (diagnostics; does not reset meters).</summary>
+        Public ReadOnly Property GateIsOpen As Boolean
+            Get
+                SyncLock _lock
+                    Return _gate.IsOpen
+                End SyncLock
+            End Get
+        End Property
+
         ''' <summary>Peak meters since the last call, then reset.</summary>
         Public Function ReadMeters() As BroadcastMeters
             SyncLock _lock
@@ -471,12 +480,30 @@ Namespace Services.Broadcast
             Dim early = _candLevels.Skip(5).Take(10).Average()
             Dim recent = _candLevels.Skip(_candLevels.Count - 10).Average()
             If recent - early >= _riseDb Then
-                Dim hz = _candBin * _fs / N
-                ResetCandidate()
-                _muteSamplesLeft = _muteSamples
-                FiredCount += 1
-                RaiseEvent Fired(Me, hz)
+                Fire()
+                Return
             End If
+            ' A loop that has already saturated (limiter pinned) stops growing, so the
+            ' rise test never passes: a pure tone held a further second at a strong level
+            ' is a howl too. (The test tone beeps for 300 ms; sung or played notes carry
+            ' harmonics and are not "pure" above.)
+            If _candLevels.Count >= _persistFrames + SustainExtraFrames AndAlso
+               _candLevels.Skip(_candLevels.Count - 50).Average() > SustainMinDb Then
+                Fire()
+            End If
+        End Sub
+
+        ''' <summary>Extra analysis frames (10 ms each) a steady pure tone must last beyond the growth window.</summary>
+        Private Const SustainExtraFrames As Integer = 100
+        ''' <summary>Level a steady pure tone must hold to count as a saturated loop.</summary>
+        Private Const SustainMinDb As Double = -30
+
+        Private Sub Fire()
+            Dim hz = _candBin * _fs / N
+            ResetCandidate()
+            _muteSamplesLeft = _muteSamples
+            FiredCount += 1
+            RaiseEvent Fired(Me, hz)
         End Sub
 
         Private Sub ResetCandidate()
