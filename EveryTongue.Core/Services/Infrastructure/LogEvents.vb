@@ -147,6 +147,16 @@ Namespace Services.Infrastructure
         Public Const AUDIO_PLAYBACK_ERROR As Integer = 6201
         Public Const AUDIO_DEVICE_MISSING As Integer = 6202
         Public Const AUDIO_DEVICE_CHANGED As Integer = 6203
+        ' Audio broadcast for listeners (/listen)
+        Public Const BCAST_CAPTURE_START As Integer = 6210
+        Public Const BCAST_CAPTURE_STOP As Integer = 6211
+        Public Const BCAST_LISTENER_JOIN As Integer = 6212
+        Public Const BCAST_LISTENER_LEAVE As Integer = 6213
+        Public Const BCAST_LISTENER_DROPS As Integer = 6214
+        Public Const BCAST_DEVICE_ERROR As Integer = 6215
+        Public Const BCAST_FEEDBACK_GUARD As Integer = 6216
+        Public Const BCAST_SETTINGS_CHANGED As Integer = 6217
+        Public Const BCAST_SOURCE_CHANGED As Integer = 6218
 
         ' ── Localization (6300–6399) ──
         Public Const LOCALE_LOADED As Integer = 6300
@@ -355,6 +365,15 @@ Namespace Services.Infrastructure
             R(AUDIO_PLAYBACK_ERROR, LogCategory.Audio, LogSeverity.[Error], "Audio playback error")
             R(AUDIO_DEVICE_MISSING, LogCategory.Audio, LogSeverity.Warning, "Saved audio input not found at room start")
             R(AUDIO_DEVICE_CHANGED, LogCategory.Audio, LogSeverity.Info, "Room audio input changed by the host")
+            R(BCAST_CAPTURE_START, LogCategory.Audio, LogSeverity.Info, "Audio broadcast: capture started (someone listens)")
+            R(BCAST_CAPTURE_STOP, LogCategory.Audio, LogSeverity.Info, "Audio broadcast: capture stopped")
+            R(BCAST_LISTENER_JOIN, LogCategory.Audio, LogSeverity.Info, "Audio broadcast: listener joined /listen")
+            R(BCAST_LISTENER_LEAVE, LogCategory.Audio, LogSeverity.Info, "Audio broadcast: listener left (minutes, frames dropped)")
+            R(BCAST_LISTENER_DROPS, LogCategory.Audio, LogSeverity.Warning, "Audio broadcast: a listener fell behind and lost frames (rate-limited per listener)")
+            R(BCAST_DEVICE_ERROR, LogCategory.Audio, LogSeverity.[Error], "Audio broadcast: capture device error")
+            R(BCAST_FEEDBACK_GUARD, LogCategory.Audio, LogSeverity.Warning, "Audio broadcast: feedback guard muted the broadcast (growing tone)")
+            R(BCAST_SETTINGS_CHANGED, LogCategory.Audio, LogSeverity.Info, "Audio broadcast: admin changed source/preset/dials")
+            R(BCAST_SOURCE_CHANGED, LogCategory.Audio, LogSeverity.Info, "Audio broadcast: web microphone connected/disconnected")
 
             ' Localization
             R(LOCALE_LOADED, LogCategory.Localization, LogSeverity.Info, "Language pack loaded")

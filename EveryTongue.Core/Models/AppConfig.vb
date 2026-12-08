@@ -631,6 +631,10 @@ Namespace Models
 
         Public Property ConferenceTemplates As List(Of ConferenceTemplate) = New List(Of ConferenceTemplate)()
 
+        ''' <summary>Audio broadcast for listeners (/listen): source + sound-chain presets.
+        ''' Changed from the admin page (Audio broadcast card).</summary>
+        Public Property AudioBroadcast As AudioBroadcastConfig = New AudioBroadcastConfig()
+
 #End Region
 
 #Region "Dictation"

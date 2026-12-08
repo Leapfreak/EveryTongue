@@ -81,6 +81,10 @@ Namespace Models
             ' all showed as missing). Re-find them under the app folder first.
             RelocateMovedPaths(cfg, AppDomain.CurrentDomain.BaseDirectory)
 
+            ' Audio broadcast: built-in presets + dial ranges (hand edits stay in range).
+            If cfg.AudioBroadcast Is Nothing Then cfg.AudioBroadcast = New AudioBroadcastConfig()
+            cfg.AudioBroadcast.EnsureDefaults()
+
             ' Migrate old whisper\ subdirectory path to flat (Download Manager puts whisper-cli.exe at root),
             ' but only when that is where the exe really is: an install that still has the legacy
             ' whisper\ layout keeps its path, or every check and run would look at a file that isn't there.

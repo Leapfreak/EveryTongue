@@ -25,6 +25,10 @@ Namespace Controllers
         Public Property TtsSinkFactory As Func(Of Integer, Single, Services.Audio.ITtsAudioSink)
         ''' <summary>Head-supplied audio output device enumerator for /tts/devices; flows into ServerOptions.</summary>
         Public Property AudioDeviceProvider As Func(Of List(Of Services.Audio.AudioOutputDevice))
+        ''' <summary>Head-supplied sound-card capture for the audio broadcast (NAudio WASAPI on Windows); flows into ServerOptions.</summary>
+        Public Property BroadcastCaptureFactory As Func(Of String, Services.Broadcast.IBroadcastCaptureSource)
+        ''' <summary>Head-supplied sound-card input names for the broadcast source picker; flows into ServerOptions.</summary>
+        Public Property BroadcastInputDeviceProvider As Func(Of List(Of String))
 
         ' State
         Private _kestrelHost As KestrelHost
@@ -114,6 +118,9 @@ Namespace Controllers
                     .TtsConcurrency = _config.TtsConcurrency,
                     .TtsSinkFactory = TtsSinkFactory,
                     .AudioDeviceProvider = AudioDeviceProvider,
+                    .BroadcastCaptureFactory = BroadcastCaptureFactory,
+                    .BroadcastInputDeviceProvider = BroadcastInputDeviceProvider,
+                    .AudioBroadcastProvider = Function() _config.AudioBroadcast,
                     .ConferenceTemplates = _config.ConferenceTemplates
                 }
 

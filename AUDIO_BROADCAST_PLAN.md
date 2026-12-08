@@ -3,6 +3,45 @@
 Branch: `feature/audio-broadcast` (started 6 Dec 2026 as feature/room-audio). Delete this file when
 the feature is complete (convention: the design stays in git history).
 
+## Status (9 Dec 2026)
+
+Built on this branch (not released): phases 1, 2a, 2b, most of 3 and 4.
+- Server: `Services/Broadcast/` (`AudioBroadcastService`, `SoundChain`, test-tone source),
+  `Server/EndpointRegistration.Broadcast.vb` (`/listen`, `/api/broadcast`, `/ws/listen`,
+  `/api/broadcast/admin`, `/api/broadcast/meters`, `/ws/broadcast-source`),
+  `AppConfig.AudioBroadcast` (source, device name, phone name, presets), log events 6210–6218.
+- Windows head: `Services/Audio/WasapiBroadcastCapture.vb` (WASAPI shared, event-driven, 10 ms,
+  any mix format → mono 48 kHz) via `ServerOptions.BroadcastCaptureFactory`.
+- Web: `listen.html` + `listen.js` + `listen-worklet.js` (phone page), Audio broadcast card in
+  `admin.html` (source, input, name, presets, dials, meters, web microphone via
+  `broadcast-mic-worklet.js`), "Listen live" entry in the lobby. Locale keys en/es/ca.
+- Sources: sound card (Windows), web microphone (any head, incl. Lite), test tone.
+- Help section in `help.en.rtf`; README feature entry.
+
+Measured (all Claude-runnable, synthetic audio):
+- `tools/BroadcastChainTest` — 35/35: filter responses, gate, compressor curve, limiter never
+  above the ceiling (also the whole chain at +30 dB gain), feedback guard fires on a growing tone
+  (1.5 s) and not on speech, music, a held sung note or the test tone (sensitivity 5 and 10),
+  decimation, fan-out (slow listener drops only its own frames; server push → send 0.3 ms).
+- `tools/verify-broadcast.js` against a running Lite — 24/24: 1 kHz stays 1 kHz with no gaps;
+  **server delay median 1.4 ms, max 2.3 ms** (source socket → chain → listener socket);
+  a stalled listener does not affect another; subtitle socket and /api/health unchanged with
+  11 listeners; 16/24/48 kHz; feedback guard end to end; test tone on demand; source Off.
+- `tools/verify-listen-page.js` (headless Edge, real page) — 9/9: Play → context running,
+  48 128 samples/s consumed, no underruns, LIVE badge; Stop → silent in the same click.
+- `tools/WasapiCaptureTest` — only the "no input" paths: the build PC has no capture input.
+
+Not done / open:
+- Field tests (Android + iPhone, wired + Bluetooth hearing aid, clap test, Wi-Fi reach in the
+  foyer, children's rooms, corridors; listeners with hearing loss). Needs people.
+- Sound-card capture on a real input: run `tools/WasapiCaptureTest` on the church PC.
+- Native NDI receive (Phase 3 b): waits for the NDI SDK licence check (owner). NDI Virtual Input
+  (step a) works now as a sound-card input.
+- Opus / WebRTC: not needed by the measurements so far (server path ~1.5 ms; PCM 48 kHz ≈
+  0.77 Mbit/s per listener). Decide after the Wi-Fi field test.
+- Optional room-page "Listen" link: not built.
+- Intranet buttons to `/listen`: after the release (plan rule).
+
 ## Goal
 
 Broadcast live audio (e.g. a service or event) to phones so **deaf and hard-of-hearing** listeners

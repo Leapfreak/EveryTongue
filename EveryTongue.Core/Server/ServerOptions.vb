@@ -55,6 +55,21 @@
         Public Property AudioDeviceProvider As Func(Of List(Of Services.Audio.AudioOutputDevice))
 
         ''' <summary>
+        ''' Head-supplied sound-card capture for the audio broadcast: input device NAME →
+        ''' a capture source (mono float, 48 kHz), or Nothing when the input is not found.
+        ''' The Windows head passes NAudio WASAPI here; headless hosts leave it Nothing
+        ''' (web-mic and test-tone sources still work).
+        ''' </summary>
+        Public Property BroadcastCaptureFactory As Func(Of String, Services.Broadcast.IBroadcastCaptureSource)
+
+        ''' <summary>Head-supplied list of sound-card input names for the broadcast source picker.</summary>
+        Public Property BroadcastInputDeviceProvider As Func(Of List(Of String))
+
+        ''' <summary>The LIVE audio broadcast config (AppConfig.AudioBroadcast). A provider,
+        ''' not a reference: the raw-config editor replaces the object.</summary>
+        Public Property AudioBroadcastProvider As Func(Of Models.AudioBroadcastConfig)
+
+        ''' <summary>
         ''' Comma-separated preferred TTS backends (piper, mms-tts, edgetts).
         ''' Empty = all backends in default priority order.
         ''' </summary>

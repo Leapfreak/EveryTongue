@@ -20,6 +20,7 @@ const PAIRS = [
   ['index.html', 'js/app.js'],
   ['lobby.html', 'js/lobby.js'],
   ['admin.html', 'js/admin.js'],
+  ['listen.html', 'js/listen.js'],
 ];
 const ALLOW_PATH = path.join(__dirname, 'html-i18n.allow.json');
 const allow = fs.existsSync(ALLOW_PATH) ? JSON.parse(fs.readFileSync(ALLOW_PATH, 'utf8')) : [];

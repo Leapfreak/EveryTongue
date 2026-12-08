@@ -267,6 +267,9 @@ Public Class FormMain
                                                    .DeviceNumber = device, .Volume = volume}
                                            End Function
         _serverController.AudioDeviceProvider = AddressOf Services.Audio.TtsAudioOutput.GetOutputDevices
+        ' Audio broadcast (/listen): sound-card capture through WASAPI.
+        _serverController.BroadcastCaptureFactory = Function(name) Services.Audio.WasapiBroadcastCapture.Create(name)
+        _serverController.BroadcastInputDeviceProvider = AddressOf Services.Audio.WasapiBroadcastCapture.GetInputNames
 
         ' Dictation: system-wide voice typing. We're in Form Load, so the window handle
         ' exists (RegisterHotKey needs a valid HWND).

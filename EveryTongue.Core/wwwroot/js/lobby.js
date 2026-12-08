@@ -39,7 +39,9 @@
         lbJoinRoom: "Join Room",
         lbClose: "Close",
         lbServerReturned: "Server returned {0}",
-        lbRoomQrAlt: "Room QR Code"
+        lbRoomQrAlt: "Room QR Code",
+        lbListenLive: "Listen live",
+        lbListenHint: "Live sound on your phone — for headphones and hearing aids, and outside the room."
     };
     function t(k) { return LT[k] || k; }
     function fmt(k, v) { return t(k).replace("{0}", v); }
@@ -114,6 +116,12 @@
         if (legacy && !localStorage.getItem("creatorCode")) localStorage.setItem("creatorCode", legacy);
         return localStorage.getItem("creatorCode") || "";
     }
+
+    // Audio broadcast entry: only while a broadcast source is chosen on the server.
+    fetch("/api/broadcast", { cache: "no-store" }).then(r => r.json()).then(b => {
+        const entry = document.getElementById("listen-entry");
+        if (entry && b.available) entry.style.display = "";
+    }).catch(() => { });
 
     fetch("/api/config").then(r => r.json()).then(cfg => {
         // No offline transcribe engine (Lite, or desktop set to a streaming

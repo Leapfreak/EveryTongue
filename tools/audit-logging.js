@@ -106,6 +106,7 @@ const AREA_ALLOW = {
   'SpeechmaticsConfig.vb': 'declarative config block',
   'SpeechmaticsClauseAccumulator.vb': 'data structure — the clause coordinator logs fragments/locks',
   'ResourceMonitor.vb': 'benchmark collector — results land in the report',
+  'SoundChain.vb': 'pure DSP (filters, gate, compressor, limiter, feedback guard) — AudioBroadcastService logs guard firings and device errors',
 };
 for (const file of vbFiles(false)) {
   const r = rel(file);

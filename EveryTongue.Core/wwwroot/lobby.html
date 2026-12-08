@@ -208,6 +208,15 @@
     </div>
 
     <div class="content">
+        <!-- Audio broadcast (/listen) — shown only while a broadcast source is chosen.
+             Open to everyone: listening needs no host code, even in a locked lobby. -->
+        <div id="listen-entry" style="display:none">
+            <a class="btn btn-primary" href="/listen" id="listen-link"
+               style="display:block;text-align:center;text-decoration:none;background:#1f9d3a;color:#fff">🎧 <span data-i18n="lbListenLive">Listen live</span></a>
+            <div style="font-size:12px;color:#888;text-align:center;margin-top:6px" data-i18n="lbListenHint">Live sound on your phone — for headphones and hearing aids, and outside the room.</div>
+            <hr class="divider">
+        </div>
+
         <!-- Rooms section (Your Rooms + Public Rooms) — hidden when empty -->
         <div id="rooms-section" style="display:none">
             <div id="my-rooms" style="display:none">

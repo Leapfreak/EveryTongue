@@ -365,6 +365,8 @@ Namespace Server
             services.AddSingleton(Of IBibleService, BibleService)()
             services.AddSingleton(Of IMetricsService, MetricsService)()
             services.AddSingleton(Of IAudioStreamService, AudioStreamService)()
+            ' Audio broadcast for listeners (/listen) — standalone, no room dependency.
+            services.AddSingleton(Of Services.Broadcast.AudioBroadcastService)()
 
             ' STT backend registry (backends are created per-session, not as singletons)
             services.AddSingleton(Of SttBackendRegistry)()
@@ -458,6 +460,11 @@ Namespace Server
                 subtitleSvc?.TtsAudioOutput?.Dispose()
             Catch ex As Exception
                 AppLogger.Log(LogEvents.SERVER_ERROR, $"KestrelHost.Dispose (TtsAudioOutput): {ex.Message}")
+            End Try
+            Try
+                _app?.Services?.GetService(Of Services.Broadcast.AudioBroadcastService)()?.Dispose()
+            Catch ex As Exception
+                AppLogger.Log(LogEvents.SERVER_ERROR, $"KestrelHost.Dispose (AudioBroadcastService): {ex.Message}")
             End Try
             Try
                 Dim backends = _app?.Services?.GetServices(Of ITtsBackend)()

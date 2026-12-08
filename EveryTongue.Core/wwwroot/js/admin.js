@@ -65,7 +65,38 @@
         setRawSave: "Save raw config", setRawInvalid: "Invalid JSON: ", setRawSaved: "Config saved ✓",
         setRawRestart: "Config saved ✓ — some changes apply after a restart", setRawLoadFail: "Failed to load config",
         setRawPinCleared: "Warning: admin PIN cleared — settings are now open",
-        netError: "Network error"
+        netError: "Network error",
+        bcTitle: "Audio broadcast",
+        bcHint: "Sends the sound to phones at /listen: for headphones and hearing aids, and for people outside the room. Not linked to rooms.",
+        bcSource: "Source", bcSrcNone: "Off — no source", bcSrcSoundCard: "Sound card (this computer)",
+        bcSrcWebMic: "Microphone of a phone or browser", bcSrcTestTone: "Test tone (beeps)",
+        bcDevice: "Input", bcDeviceDefault: "(Windows default input)",
+        bcDeviceHint: "For the livestream mix, install NDI Tools and choose \"NDI Virtual Input\". A mixer aux with voice and music balanced for listeners works best.",
+        bcName: "Name shown on phones", bcNamePh: "Live audio",
+        bcStatusOff: "Off — choose a source to start the broadcast", bcStatusLive: "On",
+        bcListeners: "{0} listening", bcReceiving: "sound received", bcNoSound: "no sound",
+        bcCaptureError: "input error: {0}", bcListenLink: "Link for phones and intranet pages:",
+        bcMeterIn: "In", bcMeterOut: "Out", bcMeterGr: "Compression",
+        bcGuardActive: "Feedback guard: the sound is muted now (a phone speaker is near a microphone)",
+        bcGuardFired: "Feedback guard muted the sound {0} time(s) since the server started",
+        bcMonitor: "Listen on this device",
+        bcPreset: "Preset", bcPresetSpeech: "Speech", bcPresetMusic: "Music",
+        bcSavePreset: "Save as new preset", bcSavePresetPrompt: "Name of the new preset",
+        bcResetPreset: "Reset to default", bcDeletePreset: "Delete preset", bcDeleteConfirm: "Delete this preset?",
+        bcDialsHint: "Dials change the sound at once, for everyone listening. They are saved in the preset.",
+        bcInputGain: "Input gain (dB)", bcHighPass: "Low cut (Hz, 0 = off)",
+        bcGateThreshold: "Noise gate threshold (dB, -90 = off)", bcGateRelease: "Noise gate release (ms)",
+        bcLowShelf: "Bass (dB)", bcPresence: "Presence — speech clarity (dB)", bcPresenceHz: "Presence frequency (Hz)",
+        bcHighShelf: "Treble (dB)", bcCompThreshold: "Compressor threshold (dB)", bcCompRatio: "Compressor ratio (1 = off)",
+        bcCompAttack: "Compressor attack (ms)", bcCompRelease: "Compressor release (ms)", bcCompMakeup: "Make-up gain (dB)",
+        bcLimiter: "Limiter ceiling (dB)", bcFeedbackGuard: "Feedback guard (0 = off, 10 = most sensitive)",
+        bcJitterMin: "Phone buffer, minimum (ms)", bcJitterMax: "Phone buffer, maximum (ms)",
+        bcOutputRate: "Quality (sample rate)", bcRate16: "16 kHz — least Wi-Fi use", bcRate24: "24 kHz",
+        bcRate48: "48 kHz — best sound",
+        bcWebMicStart: "Send this device's microphone", bcWebMicStop: "Stop sending",
+        bcWebMicSending: "Sending the microphone. Keep this page open.",
+        bcWebMicReplaced: "Another device took over the microphone.",
+        bcWebMicDenied: "Microphone permission was refused."
     };
     function t(k) { return LT[k] || k; }
     // Server errors carry a stable errorCode; map it to a localized web.err_*
@@ -494,5 +525,214 @@
     }
     $("logCard").addEventListener("toggle", () => { if ($("logCard").open) loadLog(); });
     $("btnLogRefresh").addEventListener("click", loadLog);
+
+    // ── Audio broadcast (/listen) ──
+    // Source + presets + live dials + meters. Every change is POSTed at once and
+    // applied live on the server; meters are polled only while the card is open
+    // (polling keeps the capture running so the admin sees levels with no listener).
+    const BC_DIALS = [
+        ["inputGainDb", "bcInputGain", 1], ["highPassHz", "bcHighPass", 10],
+        ["gateThresholdDb", "bcGateThreshold", 1], ["gateReleaseMs", "bcGateRelease", 10],
+        ["lowShelfDb", "bcLowShelf", 1], ["presenceDb", "bcPresence", 1], ["presenceHz", "bcPresenceHz", 100],
+        ["highShelfDb", "bcHighShelf", 1],
+        ["compThresholdDb", "bcCompThreshold", 1], ["compRatio", "bcCompRatio", 0.5],
+        ["compAttackMs", "bcCompAttack", 1], ["compReleaseMs", "bcCompRelease", 10], ["compMakeupDb", "bcCompMakeup", 1],
+        ["limiterCeilingDb", "bcLimiter", 0.5], ["feedbackGuard", "bcFeedbackGuard", 1],
+        ["jitterMinMs", "bcJitterMin", 10], ["jitterMaxMs", "bcJitterMax", 10]
+    ];
+    const BC_SOURCES = { None: "bcSrcNone", SoundCard: "bcSrcSoundCard", WebMic: "bcSrcWebMic", TestTone: "bcSrcTestTone" };
+    let bc = null;                 // last /api/broadcast/admin payload
+    let bcMeterTimer = null;
+    let bcDialTimer = null;
+    const bcPendingDials = {};
+
+    function bcPost(body) {
+        body.pin = pin;
+        return fetch("/api/broadcast/admin", {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+        }).then(r => r.json().then(j => ({ ok: r.ok, j }))).then(({ ok, j }) => {
+            if (!ok) { msg("bcMsg", errT(j, "setBadPin")); return null; }
+            msg("bcMsg", t("setSaved"), true);
+            bc = j;
+            renderBroadcast(false);
+            return j;
+        }).catch(() => { msg("bcMsg", t("netError")); return null; });
+    }
+
+    function bcActivePreset() {
+        return bc ? bc.presets.find(p => p.id === bc.activePreset) : null;
+    }
+
+    function bcPresetName(p) {
+        if (p.builtIn) return p.id === "music" ? t("bcPresetMusic") : t("bcPresetSpeech");
+        return p.name;
+    }
+
+    function loadBroadcast() {
+        fetch("/api/broadcast/admin?" + qpin()).then(r => r.json()).then(j => {
+            if (j.error) { msg("bcMsg", errT(j, "setBadPin")); return; }
+            bc = j;
+            renderBroadcast(true);
+        }).catch(() => msg("bcMsg", t("netError")));
+    }
+
+    function renderBroadcast(full) {
+        if (!bc) return;
+        const src = $("bcSource");
+        if (full || src.options.length !== bc.sources.length) {
+            src.innerHTML = bc.sources.map(s => `<option value="${esc(s)}">${esc(t(BC_SOURCES[s] || s))}</option>`).join("");
+        }
+        src.value = bc.source;
+        $("bcDeviceRow").style.display = bc.source === "SoundCard" ? "" : "none";
+        $("bcWebMicRow").style.display = bc.source === "WebMic" ? "" : "none";
+        const dev = $("bcDevice");
+        const devices = [""].concat(bc.devices);
+        if (bc.deviceName && devices.indexOf(bc.deviceName) < 0) devices.push(bc.deviceName);
+        dev.innerHTML = devices.map(d => `<option value="${esc(d)}">${esc(d || t("bcDeviceDefault"))}</option>`).join("");
+        dev.value = bc.deviceName;
+        if (document.activeElement !== $("bcName")) $("bcName").value = bc.name;
+        $("bcPreset").innerHTML = bc.presets.map(p => `<option value="${esc(p.id)}">${esc(bcPresetName(p))}</option>`).join("");
+        $("bcPreset").value = bc.activePreset;
+        const active = bcActivePreset();
+        $("bcDeletePreset").style.display = active && !active.builtIn ? "" : "none";
+        $("bcResetPreset").style.display = active && active.builtIn ? "" : "none";
+        if (full || !$("bcDials").children.length) buildDials();
+        if (active) {
+            BC_DIALS.forEach(([key]) => {
+                const input = $("bcDial_" + key);
+                if (input && document.activeElement !== input && !(key in bcPendingDials)) {
+                    input.value = active.settings[key];
+                    $("bcDialV_" + key).textContent = active.settings[key];
+                }
+            });
+            $("bcRate").value = String(active.settings.outputSampleRate);
+        }
+        $("bcLink").textContent = t("bcListenLink") + " " + location.origin + "/listen";
+        renderBroadcastStatus(bc);
+    }
+
+    function renderBroadcastStatus(s) {
+        let line;
+        if (!bc || bc.source === "None") line = t("bcStatusOff");
+        else line = t("bcStatusLive") + " · " + fmt("bcListeners", s.listeners) + " · " + (s.receiving ? t("bcReceiving") : t("bcNoSound"));
+        if (s.captureError) line += " · " + fmt("bcCaptureError", s.captureError);
+        $("bcStatus").textContent = line;
+        $("bcStatus").style.color = !bc || bc.source === "None" ? "#888" : (s.captureError ? "#f44" : (s.receiving ? "#4f4" : "#fa0"));
+    }
+
+    function buildDials() {
+        const box = $("bcDials");
+        box.innerHTML = "";
+        BC_DIALS.forEach(([key, labelKey, step]) => {
+            const r = bc.ranges[key];
+            const label = document.createElement("label");
+            label.textContent = t(labelKey);
+            label.htmlFor = "bcDial_" + key;
+            const row = document.createElement("div");
+            row.className = "bc-dial";
+            const input = document.createElement("input");
+            input.type = "range"; input.id = "bcDial_" + key;
+            input.min = r[0]; input.max = r[1]; input.step = step;
+            const v = document.createElement("span");
+            v.className = "v"; v.id = "bcDialV_" + key;
+            input.addEventListener("input", () => {
+                v.textContent = input.value;
+                bcPendingDials[key] = parseFloat(input.value);
+                clearTimeout(bcDialTimer);
+                bcDialTimer = setTimeout(() => {
+                    const settings = Object.assign({}, bcPendingDials);
+                    Object.keys(bcPendingDials).forEach(k => delete bcPendingDials[k]);
+                    bcPost({ settings });
+                }, 250);
+            });
+            row.appendChild(input); row.appendChild(v);
+            box.appendChild(label); box.appendChild(row);
+        });
+    }
+
+    function meterWidth(db) { return Math.max(0, Math.min(100, (db + 60) / 60 * 100)) + "%"; }
+
+    function pollMeters() {
+        if (!$("bcCard").open || document.visibilityState !== "visible" || !bc || bc.source === "None") return;
+        fetch("/api/broadcast/meters?" + qpin(), { cache: "no-store" }).then(r => r.json()).then(m => {
+            if (m.error) return;
+            $("bcMIn").style.width = meterWidth(m.inputPeakDb);
+            $("bcMInV").textContent = m.inputPeakDb <= -119 ? "−∞" : m.inputPeakDb.toFixed(1);
+            $("bcMOut").style.width = meterWidth(m.outputPeakDb);
+            $("bcMOutV").textContent = m.outputPeakDb <= -119 ? "−∞" : m.outputPeakDb.toFixed(1);
+            $("bcMGr").style.width = Math.min(100, m.gainReductionDb / 20 * 100) + "%";
+            $("bcMGrV").textContent = m.gainReductionDb.toFixed(1);
+            $("bcGuard").textContent = m.feedbackGuardActive ? t("bcGuardActive")
+                : (m.feedbackGuardCount > 0 ? fmt("bcGuardFired", m.feedbackGuardCount) : "");
+            $("bcGuard").style.color = m.feedbackGuardActive ? "#f44" : "#fa0";
+            renderBroadcastStatus(m);
+        }).catch(() => { });
+    }
+
+    $("bcCard").addEventListener("toggle", () => {
+        clearInterval(bcMeterTimer);
+        if ($("bcCard").open) {
+            loadBroadcast();
+            bcMeterTimer = setInterval(pollMeters, 300);
+        }
+    });
+    $("bcSource").addEventListener("change", () => {
+        if ($("bcSource").value !== "WebMic") stopWebMic();
+        bcPost({ source: $("bcSource").value });
+    });
+    $("bcDevice").addEventListener("change", () => bcPost({ deviceName: $("bcDevice").value }));
+    $("bcName").addEventListener("change", () => bcPost({ name: $("bcName").value }));
+    $("bcPreset").addEventListener("change", () => bcPost({ activePreset: $("bcPreset").value }));
+    $("bcRate").addEventListener("change", () => bcPost({ settings: { outputSampleRate: parseInt($("bcRate").value, 10) } }));
+    $("bcSavePreset").addEventListener("click", () => {
+        const name = prompt(t("bcSavePresetPrompt"));
+        if (name && name.trim()) bcPost({ savePresetAs: name.trim() });
+    });
+    $("bcResetPreset").addEventListener("click", () => bcPost({ resetPreset: bc.activePreset }));
+    $("bcDeletePreset").addEventListener("click", () => {
+        if (confirm(t("bcDeleteConfirm"))) bcPost({ deletePreset: bc.activePreset });
+    });
+
+    // Web microphone source: this browser sends its microphone (raw: no echo
+    // cancellation / noise suppression / auto gain — the server chain does that).
+    let micCtx = null, micStream = null, micWs = null, micWake = null;
+    function stopWebMic() {
+        if (micWs) { const s = micWs; micWs = null; try { s.close(); } catch (e) { /* closed */ } }
+        if (micStream) { micStream.getTracks().forEach(tr => tr.stop()); micStream = null; }
+        if (micCtx) { micCtx.close().catch(() => { }); micCtx = null; }
+        if (micWake) { micWake.release().catch(() => { }); micWake = null; }
+        $("bcWebMicBtn").textContent = t("bcWebMicStart");
+    }
+    async function startWebMic() {
+        try {
+            micStream = await navigator.mediaDevices.getUserMedia({
+                audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
+            });
+        } catch (e) {
+            $("bcWebMicMsg").textContent = t("bcWebMicDenied");
+            return;
+        }
+        try { micCtx = new AudioContext({ sampleRate: 48000 }); } catch (e) { micCtx = new AudioContext(); }
+        await micCtx.audioWorklet.addModule("/js/broadcast-mic-worklet.js");
+        const node = new AudioWorkletNode(micCtx, "broadcast-mic");
+        micCtx.createMediaStreamSource(micStream).connect(node);
+        const proto = location.protocol === "https:" ? "wss:" : "ws:";
+        const sock = new WebSocket(proto + "//" + location.host + "/ws/broadcast-source?" + qpin());
+        sock.binaryType = "arraybuffer";
+        micWs = sock;
+        node.port.onmessage = e => { if (sock.readyState === 1) sock.send(e.data); };
+        sock.onmessage = e => {
+            try {
+                if (JSON.parse(e.data).type === "replaced") { $("bcWebMicMsg").textContent = t("bcWebMicReplaced"); stopWebMic(); }
+            } catch (x) { /* not JSON */ }
+        };
+        sock.onclose = () => { if (micWs === sock) { stopWebMic(); } };
+        $("bcWebMicBtn").textContent = t("bcWebMicStop");
+        $("bcWebMicMsg").textContent = t("bcWebMicSending");
+        try { if ("wakeLock" in navigator) micWake = await navigator.wakeLock.request("screen"); } catch (e) { /* not allowed */ }
+    }
+    $("bcWebMicBtn").addEventListener("click", () => {
+        if (micWs) { stopWebMic(); $("bcWebMicMsg").textContent = ""; } else startWebMic();
+    });
 
 })();

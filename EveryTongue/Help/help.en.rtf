@@ -283,5 +283,25 @@ The following are downloaded automatically on first use:\par
 \bullet\tab\b Python packages\b0  \endash  silero-vad, sounddevice, torch, numpy, FastAPI, uvicorn, and other libraries.\par
 
 \pard\sa200\sl276\slmult1
+\fs24\b\cf2 Audio Broadcast (Listen live)\b0\cf0\fs20\par
+The audio broadcast sends the live sound to phones on the Wi-Fi. Listeners open \b /listen\b0  (or tap \b Listen live\b0  in the lobby) and press the large Play button. It is for deaf and hard-of-hearing listeners with headphones or Bluetooth hearing aids, and for people who are out of the room but still in Wi-Fi range (for example, a parent with a baby). It is not linked to rooms: it has no speech recognition and no translation, and it plays whether or not a room is running.\par
+\b Setting it up\b0  (admin page, \b Audio broadcast\b0  card)\par
+\pard\fi-360\li720\sa100
+\bullet\tab\b Source\b0  \endash  \b Sound card\b0  (an input on this computer, lowest delay), \b Microphone of a phone or browser\b0 , or \b Test tone\b0  (beeps, to check the phones and the Wi-Fi). \b Off\b0  hides the Listen entry.\par
+\bullet\tab\b Input\b0  \endash  The sound-card input, by name. A mixer aux with voice and music balanced for listeners works best. For the livestream mix, install NDI Tools and choose \b NDI Virtual Input\b0 .\par
+\bullet\tab\b Preset and dials\b0  \endash  Input gain, low cut, noise gate, bass / presence / treble, compressor, limiter, feedback guard, quality and phone buffer. Dials change the sound at once for everyone and are saved in the preset. \b Speech\b0  and \b Music\b0  are built in; \b Save as new preset\b0  keeps your own.\par
+\bullet\tab\b Meters\b0  \endash  Input and output level and the compression, while the card is open.\par
+\pard\sa200\sl276\slmult1
+\b Safety\b0\par
+Browsers cannot tell whether headphones are plugged in. The phone page asks for headphones in the auditorium, starts with a 2-second fade-in, and stops at once when Stop is pressed. The \b feedback guard\b0  mutes the broadcast for 3 seconds when it hears a growing whistle (a phone speaker near a microphone); the PA and the livestream are not affected. The limiter keeps the output below its ceiling.\par
+\b On the phone\b0\par
+\pard\fi-360\li720\sa100
+\bullet\tab\b Hearing settings\b0  \endash  Boost, clarity, bass cut, balance and \b Even out loud and soft sounds\b0 , kept on that phone. Presets: Normal, Clearer speech, More volume.\par
+\bullet\tab\b Back to live\b0  \endash  Appears after a Wi-Fi gap if the phone has fallen behind.\par
+\bullet\tab Bluetooth adds its own delay; wired headphones are best for people who lip-read.\par
+\pard\sa200\sl276\slmult1
+\b Note:\b0  anyone in Wi-Fi range can listen, also from outside the building. Being able to connect does not prove that a person is in the meeting.\par
+
+\pard\sa200\sl276\slmult1
 \par
 }
