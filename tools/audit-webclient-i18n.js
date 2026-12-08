@@ -29,6 +29,7 @@ const UNITS = [
   ['js/app.js',   'T',  ['index.html']],
   ['js/lobby.js', 'LT', ['lobby.html']],
   ['js/admin.js', 'LT', ['admin.html']],
+  ['js/listen.js', 'LT', ['listen.html']],
 ];
 
 function read(p) { return fs.readFileSync(path.join(WWW, p), 'utf8'); }

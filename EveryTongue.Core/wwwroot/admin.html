@@ -68,6 +68,14 @@
         .qr-overlay.visible { display: flex; }
         .qr-overlay img { background: #fff; padding: 14px; border-radius: 12px; max-width: 280px; width: 100%; }
         .qr-overlay .url { margin-top: 12px; font-size: 12px; color: #aaa; word-break: break-all; }
+        .bc-meter { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #aaa; margin: 4px 0; }
+        .bc-meter > span:first-child { width: 84px; }
+        .bc-meter .bar { flex: 1; height: 10px; background: #222; border-radius: 5px; overflow: hidden; }
+        .bc-meter .bar > div { height: 100%; width: 0; background: #4c4; transition: width .1s linear; }
+        .bc-meter .v { width: 58px; text-align: right; font-variant-numeric: tabular-nums; }
+        .bc-dial { display: flex; align-items: center; gap: 8px; }
+        .bc-dial input[type=range] { flex: 1; accent-color: #7c9cf7; }
+        .bc-dial .v { width: 52px; text-align: right; font-size: 12px; color: #ccc; font-variant-numeric: tabular-nums; }
     </style>
 </head>
 <body>
@@ -112,6 +120,58 @@
                 <div class="body">
                     <div id="statLine" style="font-weight:600">...</div>
                     <div class="hint" id="statDetail"></div>
+                </div>
+            </details>
+
+            <!-- Audio broadcast (/listen): source, presets, live sound dials, meters.
+                 Always on while a source is chosen — no start/stop (AUDIO_BROADCAST_PLAN.md). -->
+            <details class="card" id="bcCard">
+                <summary data-i18n="bcTitle">Audio broadcast</summary>
+                <div class="body">
+                    <div class="hint" data-i18n="bcHint">Sends the sound to phones at /listen: for headphones and hearing aids, and for people outside the room. Not linked to rooms.</div>
+                    <div id="bcStatus" style="font-weight:600;margin-top:8px"></div>
+                    <div class="hint" id="bcLink"></div>
+                    <label for="bcSource" data-i18n="bcSource">Source</label>
+                    <select id="bcSource"></select>
+                    <div id="bcDeviceRow" style="display:none">
+                        <label for="bcDevice" data-i18n="bcDevice">Input</label>
+                        <select id="bcDevice"></select>
+                        <div class="hint" data-i18n="bcDeviceHint">For the livestream mix, install NDI Tools and choose "NDI Virtual Input". A mixer aux with voice and music balanced for listeners works best.</div>
+                    </div>
+                    <div id="bcComputerSoundRow" style="display:none">
+                        <div class="hint" data-i18n="bcComputerSoundHint">Sends whatever this computer plays through its Windows default output (a video, a recording). Listening on this computer is blocked: it would feed back and squeal.</div>
+                    </div>
+                    <div id="bcWebMicRow" style="display:none">
+                        <button class="btn btn-secondary" id="bcWebMicBtn" data-i18n="bcWebMicStart">Send this device's microphone</button>
+                        <div class="hint" id="bcWebMicMsg"></div>
+                    </div>
+                    <label for="bcName" data-i18n="bcName">Name shown on phones</label>
+                    <input type="text" id="bcName" autocomplete="off" maxlength="60" data-i18n-ph="bcNamePh" placeholder="Live audio">
+
+                    <div id="bcMeters" style="margin-top:12px">
+                        <div class="bc-meter"><span data-i18n="bcMeterIn">In</span><div class="bar"><div id="bcMIn"></div></div><span class="v" id="bcMInV"></span></div>
+                        <div class="bc-meter"><span data-i18n="bcMeterOut">Out</span><div class="bar"><div id="bcMOut"></div></div><span class="v" id="bcMOutV"></span></div>
+                        <div class="bc-meter"><span data-i18n="bcMeterGr">Compression</span><div class="bar"><div id="bcMGr" style="background:#fa0"></div></div><span class="v" id="bcMGrV"></span></div>
+                        <div class="hint" id="bcGuard"></div>
+                    </div>
+                    <a class="btn btn-secondary" href="/listen" target="_blank" rel="noopener" style="display:block;text-align:center;text-decoration:none" data-i18n="bcMonitor">Listen on this device</a>
+
+                    <label for="bcPreset" data-i18n="bcPreset">Preset</label>
+                    <select id="bcPreset"></select>
+                    <div class="btn-row">
+                        <button class="btn btn-secondary" id="bcSavePreset" data-i18n="bcSavePreset">Save as new preset</button>
+                        <button class="btn btn-secondary" id="bcResetPreset" data-i18n="bcResetPreset">Reset to default</button>
+                        <button class="btn btn-danger" id="bcDeletePreset" data-i18n="bcDeletePreset">Delete preset</button>
+                    </div>
+                    <div class="hint" data-i18n="bcDialsHint">Dials change the sound at once, for everyone listening. They are saved in the preset.</div>
+                    <div id="bcDials"></div>
+                    <label for="bcRate" data-i18n="bcOutputRate">Quality (sample rate)</label>
+                    <select id="bcRate">
+                        <option value="16000" data-i18n="bcRate16">16 kHz — least Wi-Fi use</option>
+                        <option value="24000" data-i18n="bcRate24">24 kHz</option>
+                        <option value="48000" data-i18n="bcRate48">48 kHz — best sound</option>
+                    </select>
+                    <div class="msg" id="bcMsg"></div>
                 </div>
             </details>
 
@@ -225,6 +285,6 @@
         <button class="btn btn-secondary" id="btnQrClose" style="max-width:200px" data-i18n="lbClose">Close</button>
     </div>
 
-    <script src="js/admin.js"></script>
+    <script src="js/admin.js?v=2.19.0.2"></script>
 </body>
 </html>

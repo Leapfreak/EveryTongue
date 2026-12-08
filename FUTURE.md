@@ -125,6 +125,12 @@ The shipped zero-GPU story (web-mic → cloud STT engine) requires a **BYO cloud
 
 ---
 
+## Voting — presence cannot be assumed (NOT BUILT — design constraint, owner 9 Dec 2026)
+
+If a voting feature is ever built: a phone that reaches EveryTongue is **not** proof that its owner is in the meeting. The audio broadcast (`/listen`) is deliberately usable from anywhere in Wi-Fi range — another room (parents with children), or outside the building nearby — and every other page works the same way. So people could vote without being in the auditorium. If votes must be verified (e.g. only members present may vote), the voting design must provide its own check of who may vote and that they are present; it must not rely on Wi-Fi reach.
+
+---
+
 ## Second-Hand Hardware Strategy
 
 For charities that can't afford new equipment but can source donated/second-hand hardware:

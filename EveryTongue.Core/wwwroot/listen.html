@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#000000">
+    <title>Listen live</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html, body { height: 100%; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #000; color: #e0e0e0;
+            display: flex; flex-direction: column; align-items: center;
+            -webkit-tap-highlight-color: transparent; user-select: none;
+        }
+        .top { width: 100%; max-width: 560px; padding: 14px 16px 0; display: flex; align-items: center; gap: 10px; }
+        .top img { height: 28px; }
+        .top .name { flex: 1; font-size: 16px; font-weight: 600; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .badge {
+            font-size: 12px; font-weight: 700; letter-spacing: 1px; padding: 3px 8px; border-radius: 4px;
+            background: #333; color: #aaa;
+        }
+        .badge.live { background: #d31d1d; color: #fff; }
+        .elapsed { font-size: 13px; color: #888; font-variant-numeric: tabular-nums; min-width: 44px; text-align: right; }
+        .main {
+            flex: 1; width: 100%; max-width: 560px; padding: 0 16px;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+        }
+        #player { width: 100%; flex-direction: column; align-items: center; }
+        .hint { font-size: 17px; color: #fff; text-align: center; margin: 12px 0 20px; line-height: 1.35; }
+        #playBtn {
+            width: min(82vw, 440px); height: min(82vw, 440px); max-height: 52vh; max-width: 52vh;
+            border-radius: 50%; border: none; cursor: pointer;
+            background: #1f9d3a; color: #fff;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            box-shadow: 0 0 0 6px rgba(31,157,58,.25);
+            font-size: 28px; font-weight: 700;
+        }
+        #playBtn .icon { font-size: 96px; line-height: 1; margin-bottom: 6px; }
+        #playBtn.playing { background: #c62828; box-shadow: 0 0 0 6px rgba(198,40,40,.25); }
+        #playBtn:disabled { background: #333; color: #777; box-shadow: none; cursor: default; }
+        .status { min-height: 22px; margin-top: 16px; font-size: 15px; color: #f0c040; text-align: center; }
+        .controls { width: 100%; margin-top: 10px; }
+        .row { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
+        .row label { font-size: 14px; color: #bbb; min-width: 92px; }
+        .row input[type=range] { flex: 1; accent-color: #7c9cf7; height: 28px; }
+        .row .val { width: 52px; text-align: right; font-size: 13px; color: #888; }
+        .btn {
+            padding: 10px 16px; border-radius: 8px; border: 1px solid #555; background: transparent;
+            color: #ddd; font-size: 15px; cursor: pointer;
+        }
+        #liveBtn { display: none; width: 100%; margin-top: 6px; border-color: #d31d1d; color: #ff8a80; }
+        details { width: 100%; margin-top: 8px; border-top: 1px solid #222; padding-top: 8px; }
+        summary { cursor: pointer; font-size: 15px; color: #cfd8ff; padding: 6px 0; }
+        .presets { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+        .presets .btn { flex: 1; font-size: 13px; padding: 8px 6px; }
+        .toggle-row { display: flex; align-items: center; justify-content: space-between; margin: 10px 0; font-size: 14px; color: #bbb; }
+        .small { font-size: 12px; color: #777; margin: 6px 0 2px; line-height: 1.4; }
+        .foot { padding: 12px 16px 18px; font-size: 13px; }
+        .foot a { color: #7c9cf7; }
+        .notice {
+            width: 100%; max-width: 560px; margin: 0 16px; padding: 18px; border-radius: 12px;
+            background: #12122a; border: 1px solid #2a2a4a; text-align: center; font-size: 16px; line-height: 1.4;
+        }
+    </style>
+</head>
+<body>
+    <div class="top">
+        <img src="/img/icon.png" alt="Every Tongue">
+        <div class="name" id="bcName" data-i18n="lsnDefaultName">Live audio</div>
+        <span class="badge" id="liveBadge" data-i18n="lsnLive">LIVE</span>
+        <span class="elapsed" id="elapsed"></span>
+    </div>
+
+    <div class="main" id="mainView">
+        <div class="notice" id="notice" style="display:none"></div>
+        <div id="player" style="display:none">
+            <div class="hint" data-i18n="lsnHint">In the auditorium, use headphones or your hearing aids.</div>
+            <button id="playBtn" type="button">
+                <span class="icon" id="playIcon">▶</span>
+                <span id="playLabel" data-i18n="lsnListen">Listen</span>
+            </button>
+            <div class="status" id="status"></div>
+            <div class="controls">
+                <div class="row">
+                    <label for="volume" data-i18n="lsnVolume">Volume</label>
+                    <input type="range" id="volume" min="0" max="100" step="1" value="100">
+                </div>
+                <button class="btn" id="liveBtn" type="button" data-i18n="lsnBackToLive">Back to live</button>
+                <details id="hearing">
+                    <summary data-i18n="lsnHearing">Hearing settings</summary>
+                    <div class="presets">
+                        <button class="btn" type="button" data-preset="normal" data-i18n="lsnPresetNormal">Normal</button>
+                        <button class="btn" type="button" data-preset="clear" data-i18n="lsnPresetClear">Clearer speech</button>
+                        <button class="btn" type="button" data-preset="loud" data-i18n="lsnPresetLoud">More volume</button>
+                    </div>
+                    <div class="row">
+                        <label for="hBoost" data-i18n="lsnBoost">Boost</label>
+                        <input type="range" id="hBoost" min="0" max="15" step="1" value="0">
+                        <span class="val" id="hBoostVal"></span>
+                    </div>
+                    <div class="row">
+                        <label for="hClarity" data-i18n="lsnClarity">Clarity</label>
+                        <input type="range" id="hClarity" min="0" max="12" step="1" value="0">
+                        <span class="val" id="hClarityVal"></span>
+                    </div>
+                    <div class="row">
+                        <label for="hBass" data-i18n="lsnBassCut">Bass cut</label>
+                        <input type="range" id="hBass" min="0" max="300" step="50" value="0">
+                        <span class="val" id="hBassVal"></span>
+                    </div>
+                    <div class="row">
+                        <label for="hBalance" data-i18n="lsnBalance">Balance</label>
+                        <input type="range" id="hBalance" min="-100" max="100" step="10" value="0">
+                        <span class="val" id="hBalanceVal"></span>
+                    </div>
+                    <div class="toggle-row">
+                        <span data-i18n="lsnCompression">Even out loud and soft sounds</span>
+                        <input type="checkbox" id="hCompress">
+                    </div>
+                    <div class="small" data-i18n="lsnHearingSaved">These settings are kept on this phone.</div>
+                    <div class="small" data-i18n="lsnWiredHint">Bluetooth adds a short delay. If you lip-read, wired headphones are best.</div>
+                </details>
+            </div>
+        </div>
+    </div>
+
+    <div class="foot"><a href="/lobby.html" data-i18n="lsnLobby">Subtitles and translation</a></div>
+
+    <script src="/js/listen.js?v=2.19.0.4"></script>
+</body>
+</html>

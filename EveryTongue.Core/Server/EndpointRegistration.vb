@@ -153,6 +153,7 @@ Namespace Server
             MapAudioInputEndpoints(app)
             MapTemplateEndpoints(app)
             MapSettingsEndpoints(app)
+            MapBroadcastEndpoints(app)
         End Sub
 
         Private Sub MapWebSocketEndpoint(app As IEndpointRouteBuilder)

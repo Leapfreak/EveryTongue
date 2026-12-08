@@ -69,6 +69,13 @@ On first launch, the app will prompt you to download the required tools (whisper
 - Host controls from any phone: pause, clear, lock, speaker/language switching, kick
 - Engine-readiness indicators so nobody speaks before the models are loaded
 
+**Audio Broadcast — "Listen live" (assistive listening)**
+- Live sound to phones at `/listen`: headphones and Bluetooth hearing aids, or a parent out of the room within Wi-Fi range
+- Source: a sound-card input (WASAPI; NDI Tools' "NDI Virtual Input" for the livestream mix), a browser microphone, or a test tone
+- Server sound chain with live admin dials and presets: gain, low cut, noise gate, EQ, compressor, limiter, feedback guard
+- Phone page: one very large Play/Stop button, 2 s fade-in, adaptive jitter buffer, personal hearing settings per phone
+- Standalone — not linked to rooms; own WebSocket, so captions are never delayed by audio
+
 **Text-to-Speech — 6 pluggable engines**
 - Offline: Piper, MMS-TTS · Online: Edge TTS, Azure AI Speech, Google Cloud TTS, OpenAI TTS
 - Per-listener voice on phones + optional local playback to a PA/NDI output device

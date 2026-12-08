@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compiles the desktop head's WasapiBroadcastCapture.vb on its own, so the
+       sound-card source can be tested without starting the desktop program. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>EveryTongue</RootNamespace>
+    <TargetFramework>net8.0-windows</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <ProjectReference Include="..\..\EveryTongue.Core\EveryTongue.Core.vbproj" />
+    <Compile Include="..\..\EveryTongue\Services\Audio\WasapiBroadcastCapture.vb" Link="WasapiBroadcastCapture.vb" />
+  </ItemGroup>
+</Project>

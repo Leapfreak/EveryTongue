@@ -522,13 +522,21 @@ Namespace Server
                                     SyncFromConfig(cfg.ConferenceTemplates)
                             End SyncLock
                         End If
+                        ' Audio broadcast: the editor replaced the object — re-apply it live.
+                        If changed.Contains(NameOf(Models.AppConfig.AudioBroadcast)) Then
+                            If cfg.AudioBroadcast Is Nothing Then cfg.AudioBroadcast = New Models.AudioBroadcastConfig()
+                            SyncLock _broadcastLock
+                                cfg.AudioBroadcast.EnsureDefaults()
+                                context.RequestServices.GetService(Of Services.Broadcast.AudioBroadcastService)?.ApplyConfig()
+                            End SyncLock
+                        End If
 
                         ' Everything outside this set is consumed at startup (ports,
                         ' paths, pipeline dials read into sessions) → needs restart.
                         Dim hotApplied As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase) From {
                             "SttBackend", "TranslationBackend",
                             "SttApiKeys", "TranslationApiKeys", "TtsApiKeys",
-                            "AdminPin", "CreatorCode"
+                            "AdminPin", "CreatorCode", NameOf(Models.AppConfig.AudioBroadcast)
                         }
                         Dim needsRestart = changed.Any(Function(n) Not hotApplied.Contains(n))
                         Dim pinCleared = hadPin AndAlso String.IsNullOrEmpty(cfg.AdminPin)
