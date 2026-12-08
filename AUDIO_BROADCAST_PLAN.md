@@ -9,6 +9,17 @@ Broadcast live audio (e.g. a service or event) to phones so **deaf and hard-of-h
 can listen through **headphones or Bluetooth hearing aids**, amplified and shaped to their hearing.
 Target venue has **no hearing loop** — this feature is meant to be its assistive-listening system.
 
+Second audience (owner, 9 Dec 2026): **people who are out of the auditorium but still in Wi-Fi
+range** — e.g. a mother or father who has taken a noisy child to another part of the building keeps
+listening on their phone. This replaces the "cry room" some churches have, where the audio is routed
+to a speaker in that room. So the feature is not only for deaf and hard-of-hearing listeners.
+Consequences:
+- Reach depends on the venue Wi-Fi: the field test must check the rooms where people go (foyer,
+  children's rooms, corridors), not only the auditorium.
+- Away from the auditorium the phone speaker is fine (no feedback risk far from the mics) — see
+  "Headphones only".
+- Being able to listen does NOT mean being in the meeting — see "Presence is not proven".
+
 Requirements (owner decisions, 6 Dec 2026):
 - Listeners amplify and shape the sound to their own hearing (headphones / hearing aids).
 - Admin dials to tweak the sound quality, to experiment with.
@@ -30,8 +41,7 @@ caption plumbing the broadcast must never wait on.)
   started-at, listener count), capture + sound chain + fan-out per running broadcast.
 - Lobby: a **"Listen"** entry (→ /listen); admin page: broadcast status + dials (no start/stop —
   always on, see "Lifecycle decided").
-- **`/listen`** → the one broadcast; "Paused" state while the conference room is paused; waiting
-  page only if the server is unreachable.
+- **`/listen`** → the one broadcast, always live; waiting page only if the server is unreachable.
 - Optional navigation only: the room page may show a "Listen" link to the running broadcast. No
   shared timing, state or code path with rooms.
 - Intranet start pages can link straight to `/listen` (a permanent link, like `/join`). Button text
@@ -43,8 +53,8 @@ caption plumbing the broadcast must never wait on.)
 YouTube-live style, audio only:
 - **Massive Play/Stop toggle in the middle of the screen** (most of the width): green ▶ "Listen" /
   red ■ "Stop" while playing; stop is instant (no fade-out, no confirmation).
-- One line above it: "Use headphones or your hearing aids." (Headphones cannot be detected — see
-  below.) No tick box.
+- One line above it: "In the auditorium, use headphones or your hearing aids." (Headphones cannot
+  be detected — see below. Out of the auditorium the phone speaker is fine.) No tick box.
 - **LIVE** badge (red at the live edge), broadcast name, elapsed time.
 - Small, below the big button: volume, **"Back to live"** (after a Wi-Fi blip), personal hearing
   controls (Phase 2b).
@@ -126,17 +136,27 @@ look like any output). Only a native app can read the audio route. So:
    dial, log event + admin indicator when it fires.
 4. Maybe later: acoustic self-check (needs mic permission, fails in noise) or a native app wrapper.
 Lower risk with the NDI programme mix as source (pews far from the mics); front rows are the risk.
+The risk exists only inside the auditorium: listeners in other rooms (parents with children) can use
+the phone speaker.
+
+## Presence is not proven
+
+Anyone in Wi-Fi range can listen — in another room, or outside the building near it. That is wanted
+for the broadcast. But it must be recorded for any later feature that needs people to be **in the
+meeting** (owner, 9 Dec 2026): e.g. a **voting** feature. People could vote without being in the
+auditorium, even from outside the building. If votes must be verified (only members present may
+vote), a phone on the Wi-Fi is not proof of presence; the voting design must solve that itself.
+Recorded in FUTURE.md ("Voting — presence cannot be assumed") so it survives this file's deletion.
 
 ## Phases
 
 ### Phase 1 — Broadcast + /listen player (48 kHz, device source)
 - `AudioBroadcastService` (always on): source setting (sound-card input; NDI Virtual Input
-  selectable), WASAPI capture 48 kHz while ≥1 listener, room Play/Pause follower (rules in
-  "Lifecycle decided"), fan-out with per-listener bounded queues, listener count;
-  `GET /api/broadcast` (state: live / paused / listeners), `WS /ws/listen`.
-- `/listen` page: massive Play/Stop, LIVE / PAUSED badge, elapsed, volume, back-to-live,
+  selectable), WASAPI capture 48 kHz while ≥1 listener, fan-out with per-listener bounded queues,
+  listener count; `GET /api/broadcast` (state: live / listeners), `WS /ws/listen`.
+- `/listen` page: massive Play/Stop, LIVE badge, elapsed, volume, back-to-live,
   unreachable-server waiting page, fade-in, wake lock; AudioWorklet player with adaptive jitter buffer.
-- Lobby "Listen" entry; admin status line (source, live/paused, listeners) + source picker.
+- Lobby "Listen" entry; admin status line (source, listeners) + source picker.
 - Locale keys en/es/ca; audit suite clean; log events (broadcast start/stop, listener join/leave,
   drops per listener rate-limited, capture device errors).
 - Field test with hearing-impaired listeners.
@@ -168,7 +188,8 @@ Lower risk with the NDI programme mix as source (pews far from the mics); front 
 - **Sound chain**: offline renders of known signals through each stage (see Phase 2a).
 - **Phone player**: headless Edge with the real /listen page (render-test.js pattern): Play → audio
   context running → frames consumed; Stop → silence within one frame.
-- Field: Android + iPhone, wired headphones + a Bluetooth hearing aid if available; clap test.
+- Field: Android + iPhone, wired headphones + a Bluetooth hearing aid if available; clap test;
+  Wi-Fi reach in the rooms where parents go (foyer, children's rooms, corridors).
 
 ## Transport decided: live push only (6 Dec 2026)
 
@@ -199,16 +220,11 @@ option (live push)"):
    EveryTongue runs. Capture still runs only while someone listens (decision 5). Admin dials stay
    admin-PIN protected.
 3. **One broadcast.** `/listen` always plays it; no picker.
-4. **Linked to the conference room's Play/Pause** in the Host Control Panel ("Link it to the Play
-   and Pause button for subtitles in the Host Control Panel"). Pause is only pressed at the
-   start/end of a service (owner), so music is never cut. Rules:
-   - **No conference room running → live anyway** (owner: "Live anyway" — events without
-     subtitles work; whatever the mixer outputs is sent).
-   - **≥1 conference room running → live only while at least one of them is NOT paused**;
-     all paused → listeners hear silence and see "Paused" (distinct from the waiting page).
-   - One-way signal only: the broadcast listens to the existing room pause event
-     (`/api/rooms/{id}/pause` → `RoomPausedHandler`, `pauseStateChanged`) and room open/close; it
-     never shares timing, buffers or engines with rooms.
+4. **Not linked to rooms at all — always live** (owner, 9 Dec 2026: "it's just passing through
+   the sound the system hears, it's always on"). This replaces the 6 Dec decision to follow the
+   Host Control Panel Play/Pause button. The broadcast sends whatever the sound card hears,
+   whether or not a conference room is running or paused. No "Paused" state, no room event
+   listener.
    Consequence (accepted): the "waiting page" only appears while EveryTongue is not running/
    reachable; the lobby needs no "Audio broadcast" start/stop section — instead a **"Listen" entry**
-   to /listen and, for the admin, a status line (live / paused by room / listeners) + dials.
+   to /listen and, for the admin, a status line (live / listeners) + dials.
