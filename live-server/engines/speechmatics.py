@@ -20,7 +20,6 @@ import queue
 import threading
 import time
 
-import sounddevice as sd
 
 from . import common
 from .common import SAMPLE_RATE
@@ -257,7 +256,7 @@ class SpeechmaticsStreamingPipeline:
             f"translation_targets={self._translation_targets}")
 
         if self.audio_source == "local":
-            self._stream = sd.InputStream(
+            self._stream = common.open_input_stream("speechmatics",
                 samplerate=SAMPLE_RATE, channels=1, dtype="int16",
                 blocksize=_CHUNK_SAMPLES, device=cfg.device_index,
                 callback=self._audio_callback,

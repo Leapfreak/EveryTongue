@@ -21,7 +21,6 @@ import queue
 import threading
 import time
 
-import sounddevice as sd
 
 from . import common
 from .common import SAMPLE_RATE
@@ -112,7 +111,7 @@ class AzureSpeechStreamingPipeline:
             f"region={self._region} segmentation_ms={self._segmentation_ms or 'default'}")
 
         if self.audio_source == "local":
-            self._stream = sd.InputStream(
+            self._stream = common.open_input_stream("azure-speech",
                 samplerate=SAMPLE_RATE, channels=1, dtype="int16",
                 blocksize=_CHUNK_SAMPLES, device=cfg.device_index,
                 callback=self._audio_callback,

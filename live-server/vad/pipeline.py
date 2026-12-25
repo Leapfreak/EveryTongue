@@ -17,13 +17,12 @@ import traceback
 import time
 
 import numpy as np
-import sounddevice as sd
 
 from .buffers import PrerollBuffer, UtteranceBuffer
 from .frame_vad import FrameVAD
 from .state_machine import UtteranceStateMachine
 from .merger import BoundaryMerger, split_sentences
-from engines.common import observe_input_float
+from engines.common import observe_input_float, open_input_stream
 
 logger = logging.getLogger("live-server")
 
@@ -165,7 +164,7 @@ class VadPipeline:
                 f"[PIPELINE] Opening audio stream: device={cfg.device_index} "
                 f"rate={SAMPLE_RATE} blocksize={FrameVAD.SILERO_FRAME_SAMPLES}"
             )
-            self._stream = sd.InputStream(
+            self._stream = open_input_stream("vad-pipeline",
                 samplerate=SAMPLE_RATE,
                 channels=1,
                 dtype="float32",

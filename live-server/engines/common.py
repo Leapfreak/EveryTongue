@@ -149,6 +149,214 @@ def observe_input_float(samples):
 
 
 # ---------------------------------------------------------------------------
+# Capture watch (2026-12-25) - diagnostics only, changes no behaviour
+# ---------------------------------------------------------------------------
+# 25 Dec 2026 (field log, Speechmatics on a sound-card line input): three times an
+# "input overflow" was followed by NO audio callbacks at all until the host pressed
+# Reset (10:45:40 -> 11:03:47: 18 minutes without subtitles). Nothing said so: the
+# "no signal" warning and the minute peak line above both run INSIDE the callback,
+# so they stop with it. This watch runs beside the callback:
+#   * a monitor thread logs "[CAPTURE] ... no audio callback for N s" when callbacks
+#     stop during a capture (INPUT_SILENT_S, the same "nothing for this long" as the
+#     no-signal warning), with the stream's own state (active/stopped/closed,
+#     PortAudio cpu_load) and a stack dump of every thread - where things are stuck;
+#     then every INPUT_LEVEL_LOG_S while it lasts, and "callbacks back" when they return;
+#   * every overflow (or other status flag) logs how late that callback came;
+#   * once a minute a summary line: callbacks, overflows and the longest gap.
+# Every capture path opens its stream through open_input_stream(); one live-server
+# process serves one capture, so the watch is module-level like input_signal.
+_capture_logger = logging.getLogger("live-server")
+
+
+class _CaptureWatch:
+    def __init__(self, clock=time.monotonic):
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._monitor = None
+        self._wake = threading.Event()
+        self._name = None        # capture being watched; None = no capture running
+        self._stream = None
+        self._block_s = 0.0
+
+    def begin(self, name, stream, block_s):
+        """A capture stream has started."""
+        now = self._clock()
+        with self._lock:
+            self._name, self._stream, self._block_s = name, stream, block_s
+            self._started = now
+            self._last = None            # no callback yet
+            self._count = 0
+            self._stalled_since = None   # monotonic time of the last callback when a stall was reported
+            self._next_stall_log = None
+            self._window_start = now
+            self._window_count = 0
+            self._window_flags = 0
+            self._window_max_gap = 0.0
+            if self._monitor is None or not self._monitor.is_alive():
+                self._monitor = threading.Thread(target=self._run, name="capture-watch", daemon=True)
+                self._monitor.start()
+        _capture_logger.info(f"[CAPTURE] {name}: watch on (block {block_s * 1000:.0f} ms, "
+                             f"stall report after {INPUT_SILENT_S:.0f} s without a callback)")
+
+    def end(self):
+        """The capture is being stopped on purpose: no stall reports from here."""
+        with self._lock:
+            name, count = self._name, getattr(self, "_count", 0)
+            self._name = None
+            self._stream = None
+        if name is not None:
+            _capture_logger.info(f"[CAPTURE] {name}: watch off after {count} callbacks")
+
+    def on_callback(self, status):
+        """First thing in every audio callback. Never raises."""
+        try:
+            now = self._clock()
+            lines = []
+            with self._lock:
+                if self._name is None:
+                    return
+                gap = None if self._last is None else now - self._last
+                if self._stalled_since is not None:
+                    lines.append(("info", f"[CAPTURE] {self._name}: audio callbacks back after "
+                                          f"{now - self._stalled_since:.1f} s without one"))
+                    self._stalled_since = None
+                    self._next_stall_log = None
+                self._last = now
+                self._count += 1
+                self._window_count += 1
+                if gap is not None:
+                    self._window_max_gap = max(self._window_max_gap, gap)
+                if status:
+                    self._window_flags += 1
+                    gap_txt = "first callback" if gap is None else f"{gap * 1000:.0f} ms after the previous one"
+                    lines.append(("warning", f"[CAPTURE] {self._name}: status '{status}' on callback "
+                                             f"#{self._count}, {gap_txt} (block {self._block_s * 1000:.0f} ms), "
+                                             f"{self._stream_state()}"))
+                if now - self._window_start >= INPUT_LEVEL_LOG_S:
+                    lines.append(("info", f"[CAPTURE] {self._name}: last {now - self._window_start:.0f}s "
+                                          f"{self._window_count} callbacks, {self._window_flags} with a status "
+                                          f"flag, longest gap {self._window_max_gap * 1000:.0f} ms"))
+                    self._window_start = now
+                    self._window_count = 0
+                    self._window_flags = 0
+                    self._window_max_gap = 0.0
+            for level, text in lines:
+                getattr(_capture_logger, level)(text)
+        except Exception:
+            pass   # the watch must never break capture
+
+    def check(self):
+        """One monitor pass (the thread calls it; tests call it directly)."""
+        now = self._clock()
+        report = None
+        with self._lock:
+            if self._name is None:
+                return
+            last = self._last if self._last is not None else self._started
+            quiet = now - last
+            if quiet < INPUT_SILENT_S:
+                return
+            if self._stalled_since is None:
+                self._stalled_since = last
+                self._next_stall_log = now + INPUT_LEVEL_LOG_S
+                report = ("first", quiet)
+            elif now >= self._next_stall_log:
+                self._next_stall_log = now + INPUT_LEVEL_LOG_S
+                report = ("again", quiet)
+            name, count, state = self._name, self._count, self._stream_state()
+        if report is None:
+            return
+        kind, quiet = report
+        what = "no audio callback yet" if count == 0 else f"no audio callback for {quiet:.1f} s"
+        _capture_logger.warning(f"[CAPTURE] {name}: {what} (capture running, {count} callbacks so far), {state}")
+        if kind == "first":
+            _capture_logger.warning(f"[CAPTURE] {name}: thread stacks at the stall:\n{_thread_stacks()}")
+
+    def _stream_state(self):
+        s = self._stream
+        if s is None:
+            return "stream: none"
+        parts = []
+        for attr in ("active", "stopped", "closed", "cpu_load"):
+            try:
+                v = getattr(s, attr)
+                parts.append(f"{attr}={v:.2f}" if isinstance(v, float) else f"{attr}={v}")
+            except Exception as e:
+                # not silent: the failure is reported in the logged state itself (a stream
+                # in a bad state may refuse to answer - that is part of the diagnosis)
+                parts.append(f"{attr}=<{type(e).__name__}>")
+        return "stream " + " ".join(parts)
+
+    def _run(self):
+        # a pass every tenth of the stall time, so a stall is reported within 10% of it
+        while True:
+            self._wake.wait(INPUT_SILENT_S / 10.0)
+            try:
+                self.check()
+            except Exception as e:
+                _capture_logger.warning(f"[CAPTURE] watch check failed: {e}")
+
+
+def _thread_stacks():
+    import sys
+    import traceback
+    names = {t.ident: t.name for t in threading.enumerate()}
+    out = []
+    for ident, frame in sys._current_frames().items():
+        out.append(f"--- thread {names.get(ident, '?')} ({ident})")
+        out.extend(line.rstrip("\n") for line in traceback.format_stack(frame))
+    return "\n".join(out)
+
+
+capture_watch = _CaptureWatch()
+
+
+class _WatchedStream:
+    """sounddevice InputStream whose start/stop also switch the capture watch on/off;
+    everything else is the stream itself."""
+
+    def __init__(self, stream, name, block_s):
+        self._watched = stream
+        self._watch_name = name
+        self._block_s = block_s
+
+    def start(self):
+        self._watched.start()
+        capture_watch.begin(self._watch_name, self._watched, self._block_s)
+
+    def stop(self, *args, **kwargs):
+        capture_watch.end()
+        return self._watched.stop(*args, **kwargs)
+
+    def abort(self, *args, **kwargs):
+        capture_watch.end()
+        return self._watched.abort(*args, **kwargs)
+
+    def close(self, *args, **kwargs):
+        capture_watch.end()
+        return self._watched.close(*args, **kwargs)
+
+    def __getattr__(self, attr):
+        return getattr(self._watched, attr)
+
+
+def open_input_stream(name, *, callback, stream_factory=None, **kwargs):
+    """sd.InputStream(**kwargs) with the capture watch around its callback.
+    name: the capture's log name (e.g. "speechmatics"). stream_factory: tests only."""
+    if stream_factory is None:
+        import sounddevice as sd
+        stream_factory = sd.InputStream
+    blocksize = kwargs.get("blocksize") or 0
+    block_s = blocksize / float(kwargs.get("samplerate") or SAMPLE_RATE) if blocksize else 0.0
+
+    def watched_callback(indata, frames, time_info, status):
+        capture_watch.on_callback(status)
+        callback(indata, frames, time_info, status)
+
+    return _WatchedStream(stream_factory(callback=watched_callback, **kwargs), name, block_s)
+
+
+# ---------------------------------------------------------------------------
 # Canonical language table (wwwroot/data/language-codes.json)
 # ---------------------------------------------------------------------------
 # Single source for all cross-vendor language codes — engines must NOT carry

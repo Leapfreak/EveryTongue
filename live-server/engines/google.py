@@ -22,7 +22,6 @@ import threading
 import time
 
 import numpy as np
-import sounddevice as sd
 
 from . import common
 from .common import SAMPLE_RATE, SegmentInfo, TranscribeInfo, audio_to_wav_bytes
@@ -254,7 +253,7 @@ class GoogleStreamingPipeline:
 
         chunk_samples = int(SAMPLE_RATE * 0.1)  # 1600 samples = 100ms
         if self.audio_source == "local":
-            self._stream = sd.InputStream(
+            self._stream = common.open_input_stream("google",
                 samplerate=SAMPLE_RATE, channels=1, dtype="int16",
                 blocksize=chunk_samples, device=cfg.device_index,
                 callback=self._audio_callback,

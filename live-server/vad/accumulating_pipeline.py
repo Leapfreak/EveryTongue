@@ -16,10 +16,9 @@ import time
 import traceback
 
 import numpy as np
-import sounddevice as sd
 
 from .merger import BoundaryMerger
-from engines.common import observe_input_float
+from engines.common import observe_input_float, open_input_stream
 
 logger = logging.getLogger("live-server")
 
@@ -116,7 +115,7 @@ class AccumulatingPipeline:
         logger.info("[ACCUM] Starting accumulating pipeline (v1.4.1 architecture)")
 
         # Open audio stream — 100ms blocks like v1.4.1
-        self._stream = sd.InputStream(
+        self._stream = open_input_stream("accumulating-pipeline",
             samplerate=SAMPLE_RATE,
             channels=1,
             dtype="float32",

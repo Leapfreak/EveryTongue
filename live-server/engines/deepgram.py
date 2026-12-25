@@ -20,7 +20,6 @@ import threading
 import time
 import urllib.parse
 
-import sounddevice as sd
 
 from . import common
 from .common import SAMPLE_RATE
@@ -112,7 +111,7 @@ class DeepgramStreamingPipeline:
             f"model={self._model} endpointing_ms={self._endpointing_ms or 'default'}")
 
         if self.audio_source == "local":
-            self._stream = sd.InputStream(
+            self._stream = common.open_input_stream("deepgram",
                 samplerate=SAMPLE_RATE, channels=1, dtype="int16",
                 blocksize=_CHUNK_SAMPLES, device=cfg.device_index,
                 callback=self._audio_callback,
