@@ -82,6 +82,36 @@ Module Program
             Check("cancel exits promptly", r.Outcome = ReadinessOutcome.Cancelled AndAlso waited < 2500, $"got {r.Outcome} after {waited}ms")
         End Using
 
+        Console.WriteLine("── llama-server readiness (field 2026-12-25) ──")
+        Check("health 200 = ready", LlamaServerHost.HealthState(200, "{""status"":""ok""}").State = EngineState.Ready)
+        Check("health 503 'Loading model' = still starting",
+              LlamaServerHost.HealthState(503, "{""error"":{""message"":""Loading model""}}").State = EngineState.Starting)
+        Dim h401 = LlamaServerHost.HealthState(401, "Invalid API Key")
+        Check("health 401 = failed, code and body in the reason",
+              h401.State = EngineState.Failed AndAlso h401.Detail.Contains("401") AndAlso h401.Detail.Contains("Invalid API Key"), h401.Detail)
+
+        ' The 12:55 case: a cold model load answers 503 for longer than any idle window
+        ' and prints nothing. The idle waiter gave up (shown first, as the old behaviour);
+        ' the state waiter LlamaServerHost now uses must wait it out and reach Ready.
+        t0 = Environment.TickCount64
+        r = SidecarReadiness.WaitAsync("t6-old",
+            Function(ct) Task.FromResult(Environment.TickCount64 - t0 > 7000),
+            Function() True, Function() Environment.TickCount64 - t0,
+            CancellationToken.None, idleTimeoutSeconds:=5, pollIntervalMs:=100).Result
+        Check("old idle waiter: a silent 7s load is abandoned (the field fault)", r.Outcome = ReadinessOutcome.NoProgress, $"got {r.Outcome}")
+        t0 = Environment.TickCount64
+        r = SidecarReadiness.WaitForStateAsync("t6-new",
+            Function(ct) Task.FromResult(LlamaServerHost.HealthState(If(Environment.TickCount64 - t0 > 7000, 200, 503), "")),
+            Function() True, CancellationToken.None, pollIntervalMs:=100).Result
+        waited = Environment.TickCount64 - t0
+        Check("state waiter: 503 for 7s with no output, then 200 -> Ready", r.Outcome = ReadinessOutcome.Ready AndAlso waited > 6500, $"got {r.Outcome} after {waited}ms")
+        t0 = Environment.TickCount64
+        r = SidecarReadiness.WaitForStateAsync("t7",
+            Function(ct) Task.FromResult(LlamaServerHost.HealthState(503, "")),
+            Function() Environment.TickCount64 - t0 < 1000, CancellationToken.None, pollIntervalMs:=100).Result
+        waited = Environment.TickCount64 - t0
+        Check("state waiter: process dies while loading -> ProcessExited at once", r.Outcome = ReadinessOutcome.ProcessExited AndAlso waited < 2500, $"got {r.Outcome} after {waited}ms")
+
         Console.WriteLine("── EngineResidencyArbiter ──")
         Dim arb As New EngineResidencyArbiter() With {
             .LimitProvider = Function(cat) 1

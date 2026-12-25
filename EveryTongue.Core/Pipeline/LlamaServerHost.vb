@@ -152,22 +152,27 @@ Namespace Pipeline
                 Dim drainOut = Task.Run(Sub() DrainPipe(Function() proc.StandardOutput.ReadLine()))
                 Dim drainErr = Task.Run(Sub() DrainPipe(Function() proc.StandardError.ReadLine()))
 
-                ' Progress-aware readiness (ENGINE_CONCURRENCY_PLAN): no wall-clock
-                ' deadline — the model load keeps printing load_tensors lines, so a
-                ' slow machine keeps its slot; a dead process fails immediately.
-                Threading.Volatile.Write(_lastActivityTick, Environment.TickCount64)
-                Dim readiness = Await SidecarReadiness.WaitAsync(
+                ' Readiness from llama-server's OWN state (WaitForStateAsync, no idle
+                ' timer): /health answers 503 "Loading model" from ~0.1s after launch
+                ' until the model is in, then 200 (measured 2026-12-25, b10242). The old
+                ' idle window counted only printed lines as progress, but a cold first
+                ' load after boot reads the 4 GB GGUF silently - field 2026-12-25 12:55:
+                ' 15.5s without a line -> "NO PROGRESS for 15s" -> the loading server was
+                ' killed; the room's restart a minute later (file now cached) was ready
+                ' in 3s. A dead process still fails immediately.
+                Dim readiness = Await SidecarReadiness.WaitForStateAsync(
                     $"llama-server (port {Port})",
                     Async Function(probeCt)
                         ' Send the key here too — some builds exempt /health from
                         ' --api-key auth, some don't; the header is correct either way.
                         Dim hreq As New HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{Port}/health")
                         hreq.Headers.Authorization = New Net.Http.Headers.AuthenticationHeaderValue("Bearer", _apiKey)
-                        Dim resp = Await _httpClient.SendAsync(hreq, probeCt).ConfigureAwait(False)
-                        Return resp.IsSuccessStatusCode
+                        Using resp = Await _httpClient.SendAsync(hreq, probeCt).ConfigureAwait(False)
+                            Dim body = Await resp.Content.ReadAsStringAsync(probeCt).ConfigureAwait(False)
+                            Return HealthState(CInt(resp.StatusCode), body)
+                        End Using
                     End Function,
                     Function() Not proc.HasExited,
-                    Function() MillisecondsSinceLastActivity,
                     Threading.CancellationToken.None).ConfigureAwait(False)
                 If readiness.Outcome = ReadinessOutcome.ProcessExited Then
                     Dim exitCode = -1
@@ -176,7 +181,7 @@ Namespace Pipeline
                     Return False
                 End If
                 If readiness.Outcome <> ReadinessOutcome.Ready Then
-                    AppLogger.Log(LogEvents.TRANS_LLAMA_PROBLEM, $"llama-server did not become healthy ({readiness.Outcome}) — stopping it")
+                    AppLogger.Log(LogEvents.TRANS_LLAMA_PROBLEM, $"llama-server did not become healthy ({readiness.Outcome}{If(String.IsNullOrEmpty(readiness.LastProbeError), "", ": " & readiness.LastProbeError)}) — stopping it")
                     [Stop]()
                     Return False
                 End If
@@ -213,6 +218,17 @@ Namespace Pipeline
                 AppLogger.Log(LogEvents.TRANS_LLAMA_PROBLEM, $"llama-server start failed: {ex.Message}")
                 Return False
             End Try
+        End Function
+
+        ''' <summary>llama-server's /health answer as an engine state: 2xx = ready,
+        ''' 503 = still loading the model (its documented "Loading model" answer),
+        ''' anything else = failed, with the code and body as the reason.</summary>
+        Public Shared Function HealthState(statusCode As Integer, body As String) As EngineStateResult
+            If statusCode >= 200 AndAlso statusCode < 300 Then Return EngineStateResult.Ready()
+            If statusCode = 503 Then Return EngineStateResult.Starting()
+            Dim detail = If(body, "").Trim()
+            If detail.Length > 200 Then detail = detail.Substring(0, 200)
+            Return EngineStateResult.Failed($"/health answered HTTP {statusCode}: {detail}")
         End Function
 
         ''' <summary>Ask llama-server itself what devices it sees (--list-devices, the
@@ -276,23 +292,11 @@ Namespace Pipeline
             End Try
         End Function
 
-        ' Tick of the most recent output line — the readiness progress signal
-        ' (a llama-server still printing load_tensors lines is still loading).
-        Private _lastActivityTick As Long = Environment.TickCount64
-
-        ''' <summary>Ms since llama-server last wrote a line to either pipe.</summary>
-        Public ReadOnly Property MillisecondsSinceLastActivity As Long
-            Get
-                Return Environment.TickCount64 - Threading.Volatile.Read(_lastActivityTick)
-            End Get
-        End Property
-
         Private Sub DrainPipe(readLine As Func(Of String))
             Try
                 Do
                     Dim line = readLine()
                     If line Is Nothing Then Exit Do
-                    Threading.Volatile.Write(_lastActivityTick, Environment.TickCount64)
                     RouteServerLine(line)
                 Loop
             Catch
